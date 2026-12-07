@@ -149,6 +149,17 @@ describe('login, token, logout', () => {
   });
 });
 
+describe('mcp for VS Code', () => {
+  it('prints the entry VS Code documents (type, command, args, tools) and no key', async () => {
+    const s = session();
+    expect(await s.run(['mcp', '--client', 'vscode'])).toBe(0);
+    const e = JSON.parse(s.text()).mcpServers.gayflo;
+    expect(e).toMatchObject({ type: 'stdio', command: 'node', tools: ['*'] });
+    expect(e.args[0]).toMatch(/gayflo-mcp\.mjs$/);
+    expect(s.text()).not.toContain('gfl_');
+  });
+});
+
 describe('mcp', () => {
   it('prints the portable JSON pointing at a launcher that exists, with no token in it', async () => {
     const t = await tok();

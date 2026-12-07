@@ -91,3 +91,5 @@ Built and automatically verified; the real-device exit criterion is **not met**.
 ## M2 status (2026-12-07)
 Built and automatically verified in headless desktop Chromium; the real-device criterion is **not met** (Q4b). See `docs/phase-2/README.md`. Deviations from the scope above: the catalogue is a typed TypeScript module, not `catalogue.json`; logs persist for the tab session, not on the server (ADR-031); the Galaxy S26+ and Pixel 10a are not in the catalogue.
 
+## M3 status (2026-12-07)
+Built and automatically verified; real external assistant and real VS Code install are **not run**. See `docs/phase-3/README.md`. Deviations from the scope above: six scopes instead of four (ADR-032); logs reach tools only while a workbench is open (ADR-033); web assistants (OAuth over public HTTPS) wait for hosting.

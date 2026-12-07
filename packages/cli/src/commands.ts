@@ -170,8 +170,9 @@ export function mcpSnippet(client: string, api: string | null, launcher: string 
   if (client === 'codex') {
     return [`[mcp_servers.gayflo]`, `command = 'node'`, `args = [${tomlStr(launcher)}]`, ...(env ? [`[mcp_servers.gayflo.env]`, `GAYFLO_API = ${tomlStr(api!)}`] : [])].join('\n');
   }
+  if (client === 'vscode') return JSON.stringify({ mcpServers: { gayflo: { type: 'stdio', command: 'node', args: [launcher], ...(env ? { env } : {}), tools: ['*'] } } }, null, 2);
   if (client === 'json') return JSON.stringify({ mcpServers: { gayflo: { command: 'node', args: [launcher], ...(env ? { env } : {}) } } }, null, 2);
-  throw new CliError(`Unknown client "${client}". Use: json (default), claude-code or codex.`, 2);
+  throw new CliError(`Unknown client "${client}". Use: json (default), vscode, claude-code or codex.`, 2);
 }
 
 export async function mcp(io: Io, p: Parsed): Promise<number> {

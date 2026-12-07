@@ -133,7 +133,7 @@ describe('GayfloClient errors', () => {
   it('turns server and network failures into messages without the key in them', async () => {
     await expect(mk({ status: 403, body: { error: { code: 'insufficient_scope', message: 'This key needs project:write' } } }).writeFile('p', 'a.ts', 'x')).rejects.toThrow(/project:write/);
     await expect(mk({ status: 401, body: { error: { code: 'invalid_token', message: 'bad' } } }).whoami()).rejects.toBeInstanceOf(ClientError);
-    const e = await mk(new TypeError('fetch failed')).whoami().catch((x) => x as Error);
+    const e = (await mk(new TypeError('fetch failed')).whoami().then(() => null, (x: unknown) => x)) as Error;
     expect(e).toBeInstanceOf(ClientError);
     expect(e.message).not.toMatch(/gfl_a{8}/);
     expect(e.message.toLowerCase()).toContain('reach');

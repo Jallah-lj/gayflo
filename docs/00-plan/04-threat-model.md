@@ -103,6 +103,19 @@ Boundaries: **(B1)** internet↔API; **(B2)** API↔worker; **(B3)** preview ori
 | T-38 | Markup in a log line or URL runs in the workbench (XSS) | T/E | app frame → workbench | Rows are React text nodes; CSP `script-src` still applies | e2e: `<img onerror>` and `<script>` payloads stay text, page title unchanged |
 | T-39 | A foreign site frames a stage or share page to talk to the handshake | S | browser | CSP `frame-ancestors` limited to the platform origin; handshake allow-list uses the same origins | e2e: a page on another origin cannot frame the share link |
 
+## 5c. Added in Phase 3 (keys, MCP, CLI, VS Code)
+
+| ID | Threat | Category | Boundary | Controls | Test |
+|---|---|---|---|---|---|
+| T-40 | A key stolen from a config file, shell history or log is used for a long time | I/E | user machine → API | 7-day default, 90 max; revoke applies on the next request (ADR-034); only a hash is stored; secret shown once; saved login is mode 0600; `redactTokens` on everything printed; the VS Code key lives in the keychain | `apps/api/test/tokens.test.ts` \"creating tokens\", \"revoke, expiry…\"; client `redactTokens`; e2e revoke 358 ms |
+| T-41 | A tool or a hijacked agent reaches account actions (create/delete projects, make keys, set share passwords) | E | API | Those routes accept only the signed-in session and answer 403 `token_not_allowed` to any bearer; a bad bearer never falls back to a cookie | \"what a token can never do\" (every scope, all projects) |
+| T-42 | A key reaches a project it was not given, or another person's project | E/I | API | Allow-list checked per request; outside it is 404 like a missing project | \"scopes and project restriction over HTTP\" |
+| T-43 | Prompt injection through file contents, logs or build messages read by an agent | T/E | project → MCP → model | Untrusted envelope on every read; static tool descriptions; tools shown only for held scopes; the key's scopes are the real limit (injection is reduced, not removed) | `packages/mcp/test` \"prompt injection (T-30)\" |
+| T-44 | The loopback MCP port is driven by a web page (DNS rebinding) | S/E | browser → localhost | Binds 127.0.0.1; loopback `Host` and `Origin` only; bearer required | \"Streamable HTTP on loopback\" |
+| T-45 | A tool's edit is lost under the editor's autosave, or an agent's bad edit cannot be undone | T | workbench ↔ API | External-change notice (ADR-037); change log with revert that refuses over newer edits | \"every token change is recorded and can be reverted\"; e2e \"external change\" |
+| T-46 | Logs with personal data reach a tool nobody meant to give them | I | browser → API → tool | Not uploaded unless an active `logs:read` key covers the project (ADR-033); server-side redaction; 24 h retention; only the owner or a `logs:read` key reads | \"logs for agents\"; e2e `log-sharing` stops after revoke |
+| T-47 | The VS Code extension uploads files it should not (secrets, vendored code), or runs in a folder the user does not trust | I | editor → API | Trusted folders only; skips hidden files, `node_modules`, build output, over 2 MB; upload only in a linked folder | `packages/vscode/test` |
+
 ## 6. Residual risks accepted for Phases 1–4
 1. `process` worker runtime is not a hostile-code boundary (A4) — mitigated by invite-only access and by the fact that bundling doesn't execute user code.
 2. No DDoS protection beyond rate limiting until G5.

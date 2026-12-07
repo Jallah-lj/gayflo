@@ -99,14 +99,14 @@ Index: `(project_id, created_at desc)`, partial index on `status in ('queued','b
 | prefix | text | first 8 chars for display, e.g. `gfl_a1b2` |
 | secret_hash | bytea unique | SHA-256 of full token (high-entropy, so a fast hash is appropriate) |
 | scopes | text[] | subset of the scope enum |
-| expires_at | timestamptz null | default 90 days |
+| expires_at | timestamptz null | default 7 days in the form, at most 90 (ADR-032) |
 | revoked_at | timestamptz null | |
 | last_used_at, last_used_ip_prefix | | |
 
 `token_projects(token_id, project_id)` — if any rows exist the token is restricted to those projects; zero rows means all of the owner's projects.
 
 ### preview_logs
-`id bigserial`, `project_id`, `session_id`, `kind enum(console,network,error)`, `level`, `payload jsonb` (≤ 16 KB, truncated with a marker), `ts`. Partitioned by day; retention 7 days; capped at 5,000 rows per project (ring behaviour).
+`id bigserial`, `project_id`, `session_id`, `kind enum(console,network,error)`, `level`, `payload jsonb` (≤ 16 KB, truncated with a marker), `ts`. Partitioned by day; retention **24 hours** and 2,000 console + 1,000 network rows per project (ADR-033, Phase 3 built it as `preview_logs`).
 
 ### audit_events
 `id`, `user_id`, `token_id null`, `actor_kind`, `action` (e.g. `file.write`, `token.create`, `share.revoke`), `project_id null`, `meta jsonb` (no file contents), `ip_prefix`, `created_at`. Append-only (insert-only DB role). Retention 1 year.
@@ -146,7 +146,7 @@ exports/<user>/<ts>.zip       project exports, 24 h TTL
 | Login challenges | 10 minutes |
 | Revisions | 200 / 30 days |
 | Bundles | 14 days unreferenced; current published kept |
-| Preview logs | 7 days |
+| Preview logs | 24 hours (ADR-033) |
 | Audit events | 1 year |
 | Deleted account | purged ≤ 30 days |
 
