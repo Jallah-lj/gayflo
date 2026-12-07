@@ -1,0 +1,10 @@
+node_modules/
+.data/
+.next/
+dist/
+*.log
+.env
+.env.local
+.DS_Store
+e2e/artifacts/
+coverage/

@@ -1,0 +1,22 @@
+{
+  "name": "gayflo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Build, preview and test iOS and Android apps from one codebase, in real time.",
+  "engines": { "node": ">=22.18" },
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "tsx scripts/dev.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -b tsconfig.json",
+    "e2e": "tsx scripts/e2e.ts",
+    "bench:latency": "tsx scripts/bench-latency.ts",
+    "lint": "tsx scripts/lint-tokens.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "5.1.2"
+  }
+}
