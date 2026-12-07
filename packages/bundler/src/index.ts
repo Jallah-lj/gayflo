@@ -34,6 +34,19 @@ function exportNames(mod: string): string[] {
 }
 
 /**
+ * Loading react-native-web just to list its exports costs ~230 ms, which a per-job worker process would pay
+ * on every build. The list is fixed per toolchain version, so the API computes it once and hands workers a manifest.
+ */
+export type ExportManifest = { toolchain: string; modules: Record<string, string[]> };
+export function computeExportManifest(): ExportManifest {
+  return { toolchain: TOOLCHAIN_VERSION, modules: Object.fromEntries(VENDOR_MODULES.map((m) => [m, exportNames(m)])) };
+}
+export function useExportManifest(m: ExportManifest): void {
+  if (m.toolchain !== TOOLCHAIN_VERSION) throw new Error('export manifest does not match the installed toolchain');
+  for (const [mod, names] of Object.entries(m.modules)) exportCache.set(mod, names);
+}
+
+/**
  * esbuild never errors on a missing named import in a TypeScript file (it might be a type), so a missing
  * runtime API would silently become `undefined` on the phone. To keep web preview honest (risk R-01) we
  * first strip type-only imports with esbuild's own TS transform, then check what is left against the real

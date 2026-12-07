@@ -1,0 +1,8 @@
+{
+  "name": "@gayflo/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/runtime.ts" },
+  "dependencies": { "@gayflo/bundler": "*", "@gayflo/core": "*" }
+}
