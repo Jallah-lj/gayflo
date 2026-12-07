@@ -119,7 +119,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
     <div className="flex h-dvh flex-col">
       <header className="flex items-center justify-between gap-4 border-b px-4 py-2">
         <div className="flex items-center gap-4">
-          <Link href="/projects" aria-label="All projects"><Wordmark /></Link>
+          <Link href="/projects" aria-label="gayflo, all projects"><Wordmark /></Link>
           <span className="text-rule" aria-hidden="true">/</span>
           <h1 className="font-mono text-body font-medium text-ink">{name}</h1>
         </div>

@@ -84,8 +84,8 @@ export function SharePanel({ projectId, onClose }: { projectId: string; onClose(
             </div>
             {created.hasPassword && <p className="text-meta text-ink-3">Viewers will be asked for the password. Share it separately.</p>}
             {/* QR codes are always dark on light, whatever the theme, so phone cameras can read them. */}
-            <div className="self-start bg-white p-3" aria-label="QR code for the link" role="img">
-              <QRCodeSVG value={created.url} size={160} level="M" fgColor="#000000" bgColor="#ffffff" />
+            <div className="self-start bg-white p-3">
+              <QRCodeSVG value={created.url} size={160} level="M" fgColor="#000000" bgColor="#ffffff" title="QR code for the share link" />
             </div>
           </div>
         )}

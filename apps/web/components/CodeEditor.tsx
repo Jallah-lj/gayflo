@@ -75,6 +75,9 @@ export function CodeEditor({ docKey, initial, diagnostics, onChange, onSaveNow, 
 
   useEffect(() => {
     const v = new EditorView({ state: make(docKey, initial), parent: host.current! });
+    // The scroll container must be keyboard-focusable so people who can't use a mouse can scroll long files (WCAG 2.1.1; axe: scrollable-region-focusable).
+    v.scrollDOM.tabIndex = 0;
+    v.scrollDOM.setAttribute('aria-label', 'Scrollable code area');
     view.current = v;
     keyRef.current = docKey;
     return () => v.destroy();

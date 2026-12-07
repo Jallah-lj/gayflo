@@ -49,3 +49,33 @@ Format: **Decision · Reason · Rejected alternatives · Consequences · Reverse
 
 ### ADR-016 — Test strategy: Vitest unit/integration, Playwright e2e, plus manual real-device log
 **Reason:** automated wherever possible; the real-device claim is a **human-recorded** artifact (`docs/qa/device-runs/*.md`), never inferred. **Consequences:** CI can't give a "tested on iPhone" green tick (R-05). **Reverse:** add a device cloud if Q4/Q-budget allows.
+
+
+## Phase 1 implementation decisions (added 2026-12-07)
+
+### ADR-017 — Preview server is a separate process and origin with a two-layer sandbox
+**Reason:** user code must never share an origin with the signed-in app (T-03). The preview origin serves a fixed shell; the user's bundle runs in a nested iframe with `sandbox` and **no** `allow-same-origin` (opaque origin, no cookies or storage). **Consequences:** the shell relays `rendered` timings; `Stage` refuses to render if the preview origin equals the app origin. **Rejected:** one origin with a path prefix (any XSS in user code reads the session).
+
+### ADR-018 — Share links are capability URLs; the server stores only a hash; revocation is pushed
+**Reason:** 128-bit random tokens, hashed with SHA-256, never in HTML or logs; unknown, expired and revoked tokens return a byte-identical 404 (no oracle). Preview serves only the *current* published hash for a token. Revocation closes viewer sockets with code 4410 (measured 37–49 ms to the viewer in e2e). **Consequences:** a copied link cannot be re-shown; the UI says so. Guess limiter counts failed lookups per IP only.
+
+### ADR-019 — Editor auth for the WebSocket is a one-use ticket
+**Reason:** WebSocket upgrades cannot carry the cookie to a different origin safely, and tokens in URLs leak into logs. The page fetches a ticket over the cookie-authenticated API and sends it in the first frame (5 s timeout, 4 KB frame cap). **Consequences:** Next rewrites don't proxy WebSockets, so the browser connects straight to `NEXT_PUBLIC_API_WS_ORIGIN`; the API checks `Origin` against `ALLOWED_ORIGINS`.
+
+### ADR-020 — Paths are rejected, never sanitised
+**Reason:** silent rewriting causes collisions and traversal bugs. Allowed extensions `.ts .tsx .js .jsx .json .md .txt`; depth ≤ 8; NFC only. Limits: 500 files, 2 MB per file, 20 MB per project.
+
+### ADR-021 — Failed builds never replace the published build
+**Reason:** viewers should not see a broken app because the author is mid-keystroke (RF-09). Diagnostics go only to the author's editor socket; viewers receive `publish` frames only.
+
+### ADR-022 — Bundler allow-list with readable failures
+**Reason:** react-native-web covers a subset of React Native. Supported imports are an explicit list; anything else yields "`x` isn't supported in web preview yet. Supported imports: …" instead of a stack trace. Missing named exports are pre-checked because esbuild silently ignores them. **Known behaviour:** an *unused* TypeScript import is removed by esbuild before resolution, so it raises no error (documented; the e2e test uses the import).
+
+### ADR-023 — Development sign-in echoes the code on screen
+**Amends ADR-010.** There is no email transport in Phase 1, so `DEV_ECHO_CODE=1` returns the code to the sign-in page. The API refuses to start with it in `NODE_ENV=production`. **Still open:** email provider (Q-list).
+
+### ADR-024 — Design tokens are enforced by tooling, not goodwill
+**Reason:** Tailwind v4 `@theme` resets colours, spacing, radii, type sizes and shadows, so an off-scale class does nothing; `npm run lint` fails on raw hex colours, gradients, shadows, emoji icons and off-scale spacing (self-tested with a deliberately bad file).
+
+### ADR-025 — Editor autosave debounce is 150 ms (`EDITOR.saveDebounceMs`)
+**Reason:** with 350 ms the measured NFR-01 p50 was 642 ms (target 600), so it was a miss; at 150 ms it is 437 ms. The constant is shared by the editor and the benchmark so they cannot drift. **Cost:** more PUTs while typing; build coalescing bounds server work, but there is **no per-user write rate limit yet** (Phase 5 gate).

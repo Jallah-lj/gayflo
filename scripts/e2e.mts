@@ -6,14 +6,27 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 import { chromium, type Browser, type Page } from 'playwright-core';
+
+const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+/** WCAG 2.1 A/AA automated checks. Catches roughly a third of issues; it does not replace a manual keyboard and screen-reader pass. */
+async function axe(page: Page, label: string) {
+  await page.evaluate(axeSource);
+  const r = await page.evaluate(async () => (window as any).axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } }));
+  const bad = (r.violations as any[]).map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 2).map((n: any) => n.target.join(' ')).join(', ')}`);
+  if (bad.length) throw new Error(`axe ${label}: ${bad.join(' | ')}`);
+  return `axe ${label}: 0 violations, ${r.passes.length} rules passed`;
+}
 
 const ports = { web: 3300, api: 4300, preview: 4400 };
 const WEB = `http://localhost:${ports.web}`;
+const API_URL = `http://127.0.0.1:${ports.api}`;
 const dataDir = mkdtempSync(join(tmpdir(), 'gayflo-e2e-'));
 const shots = join(process.cwd(), 'e2e/out');
 mkdirSync(shots, { recursive: true });
 
+const a11y: string[] = [];
 const results: { name: string; ok: boolean; note?: string }[] = [];
 async function step(name: string, fn: () => Promise<string | void>) {
   const t = Date.now();
@@ -55,9 +68,12 @@ function stopStack() {
 }
 
 const errors: string[] = [];
+// During the hostile-app probe the browser logs the CORS blocks that PROVE the sandbox works; ignore only those, only then.
+let probing = false;
 function watch(page: Page, label: string) {
   page.on('pageerror', (e) => errors.push(`${label} pageerror: ${e.message}`));
   page.on('console', (m) => {
+    if (probing && /from origin 'null' has been blocked by CORS|net::ERR_FAILED/.test(m.text())) return;
     if (m.type() === 'error' && !/favicon|Failed to load resource.*(404|401|403|410)/.test(m.text())) errors.push(`${label} console: ${m.text()}`);
   });
 }
@@ -71,7 +87,7 @@ async function main() {
     env: { ...process.env, LD_LIBRARY_PATH: process.env.GAYFLO_CHROMIUM_LIBS ?? '/tmp/al2023x/lib' },
   });
   console.log(`Chromium ${browser.version()} (desktop headless; not Safari, not a real phone)\n`);
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 } });
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 }, colorScheme: process.env.E2E_SCHEME === 'dark' ? 'dark' : 'light' });
   const page = await ctx.newPage();
   watch(page, 'editor');
   current = page;
@@ -93,6 +109,7 @@ async function main() {
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByText('Development mode').waitFor();
     await page.screenshot({ path: `${shots}/01-login-code.png` });
+    a11y.push(await axe(page, 'sign-in (code step)'));
     await page.getByRole('button', { name: 'Fill it in' }).click();
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.waitForURL('**/projects');
@@ -107,6 +124,7 @@ async function main() {
     await page.getByRole('alert').filter({ hasText: 'lowercase' }).waitFor();
     await page.getByLabel('Project name').fill('morning-run');
     await page.screenshot({ path: `${shots}/03-new-project.png` });
+    a11y.push(await axe(page, 'new-project form'));
     await page.getByRole('button', { name: 'Create and open' }).click();
     await page.waitForURL(/\/projects\/[^/]+$/);
   });
@@ -117,6 +135,7 @@ async function main() {
     await app().getByText('Morning run').waitFor({ timeout: 20000 });
     await page.getByText(/Published revision/).waitFor();
     await page.screenshot({ path: `${shots}/04-workbench.png` });
+    a11y.push(await axe(page, 'workbench'));
   });
 
   await step('the app in the stage is interactive (state works)', async () => {
@@ -162,6 +181,43 @@ async function main() {
     await page.getByText(/Published revision/).waitFor({ timeout: 10000 });
   });
 
+  await step('hostile app cannot reach the session, parent page, cookies or storage (T-03, T-04)', async () => {
+    probing = true;
+    const probe = original.replace("const [runs, setRuns] = useState(12);", `const [runs, setRuns] = useState(12);
+  const [probe, setProbe] = useState('probing');
+  useEffect(() => {
+    const out: string[] = [];
+    const attempt = async (name: string, fn: () => unknown) => { try { await fn(); out.push(name + ':LEAK'); } catch { out.push(name + ':blocked'); } };
+    (async () => {
+      await attempt('parent', () => window.parent.document.title);
+      await attempt('top', () => window.top!.location.href);
+      await attempt('cookie', () => document.cookie);
+      await attempt('local', () => localStorage.getItem('x'));
+      await attempt('api', async () => { const r = await fetch('${API_URL}/v1/me', { credentials: 'include' }); await r.text(); });
+      await attempt('web', async () => { const r = await fetch('${WEB}/v1/me', { credentials: 'include' }); await r.text(); });
+      setProbe('probe-done ' + out.join(' '));
+    })();
+  }, []);`).replace("import { useState } from 'react';", "import { useEffect, useState } from 'react';").replace('<Text style={[styles.kicker, { color: t.muted }]}>THURSDAY, 6:40 AM</Text>', '<Text>{probe}</Text>');
+    const code = probe;
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText(code);
+    const line = app().getByText(/probe-done/);
+    await line.waitFor({ timeout: 15000 });
+    const text = (await line.textContent()) ?? '';
+    await page.screenshot({ path: `${shots}/09-hostile-probe.png` });
+    if (/LEAK/.test(text) || !/parent:blocked top:blocked cookie:blocked local:blocked api:blocked web:blocked/.test(text)) throw new Error(`sandbox probe: ${text}`);
+    // the editor's own browser context never sends the session cookie to the preview host
+    const sent = (await ctx.cookies(`http://127.0.0.1:${ports.preview}/`)).map((c) => c.name);
+    if (sent.includes('gf_session')) throw new Error('session cookie is scoped to the preview host');
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText(original);
+    await app().getByText('Morning run').waitFor({ timeout: 10000 });
+    probing = false;
+    return text.replace('probe-done ', '');
+  });
+
   await step('share: create a link with a QR code', async () => {
     await page.getByRole('button', { name: 'Share' }).click();
     await page.getByRole('button', { name: 'Create link' }).click();
@@ -169,8 +225,9 @@ async function main() {
     await input.waitFor();
     shareUrl = await input.inputValue();
     if (!/\/s\/[A-Za-z0-9_-]{20,}$/.test(shareUrl)) throw new Error(`unexpected link ${shareUrl}`);
-    await page.getByRole('img', { name: /QR code/ }).locator('svg').waitFor();
+    await page.getByRole('img', { name: /QR code/ }).waitFor();
     await page.screenshot({ path: `${shots}/06-share.png` });
+    a11y.push(await axe(page, 'share panel'));
   });
 
   await step('viewer with no cookies opens the link and sees the app (phone-sized)', async () => {
@@ -212,6 +269,24 @@ async function main() {
     await page.getByText('Nothing here yet.').waitFor();
   });
 
+  for (const t of [
+    { id: 'tabs', title: 'Run tracker with tabs', name: 'tabs-demo', see: 'Today', act: async () => { await app().getByRole('tab', { name: /History/ }).click(); await app().getByText('History', { exact: true }).first().waitFor(); await app().getByRole('tab', { name: /Settings/ }).click(); await app().getByText('Use kilometres').waitFor(); } },
+    { id: 'list-detail', title: 'Transit board', name: 'transit-demo', see: 'Nearby lines', act: async () => { await app().getByRole('button', { name: /Line 12/ }).click(); await app().getByText('Next bus').waitFor(); await app().getByRole('button', { name: /Lines/ }).click(); await app().getByText('Nearby lines').waitFor(); } },
+  ]) {
+    await step(`template "${t.id}" builds, renders and navigates`, async () => {
+      await page.goto(`${WEB}/projects`);
+      await page.getByRole('button', { name: 'New project' }).click();
+      await page.getByLabel('Project name').fill(t.name);
+      await page.getByText(t.title, { exact: true }).click();
+      await page.getByRole('button', { name: 'Create and open' }).click();
+      await page.waitForURL(/\/projects\/[^/]+$/);
+      await app().getByText(t.see).first().waitFor({ timeout: 20000 });
+      await t.act();
+      await page.screenshot({ path: `${shots}/08-template-${t.id}.png` });
+    });
+  }
+
+  await step('accessibility (axe, WCAG 2.1 A/AA) on the four main screens', async () => a11y.join('; '));
   await step('no unexpected console or page errors', async () => {
     if (errors.length) throw new Error(errors.slice(0, 5).join('\n'));
   });
