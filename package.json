@@ -16,11 +16,14 @@
     "typecheck": "tsc -b tsconfig.json",
     "e2e": "tsx scripts/e2e.mts",
     "bench:latency": "tsx scripts/bench-latency.mts",
-    "lint": "tsx scripts/lint-tokens.mts"
+    "lint": "tsx scripts/lint-tokens.mts",
+    "build:vsix": "tsx scripts/build-vsix.mts",
+    "gayflo": "node packages/cli/bin/gayflo.mjs"
   },
   "devDependencies": {
     "@sparticuz/chromium": "^158.0.0",
     "@types/node": "^22.10.0",
+    "@vscode/vsce": "^4.1.1",
     "axe-core": "^4.14.1",
     "playwright-core": "^1.65.2",
     "tsx": "^4.20.0",

@@ -1,0 +1,37 @@
+{
+  "name": "gayflo",
+  "displayName": "Gayflo",
+  "description": "Build and preview React Native apps with Gayflo: upload on save, see build errors as Problems, read app logs, and give Copilot the Gayflo tools.",
+  "version": "0.1.0",
+  "publisher": "gayflo",
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.101.0" },
+  "categories": ["Other"],
+  "main": "./dist/extension.cjs",
+  "activationEvents": ["onStartupFinished", "workspaceContains:.gayflo/project.json"],
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "Gayflo uploads the files in this folder to your Gayflo server, so it only runs in a folder you trust." },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      { "command": "gayflo.setToken", "title": "Gayflo: Save API key" },
+      { "command": "gayflo.signOut", "title": "Gayflo: Forget API key" },
+      { "command": "gayflo.linkProject", "title": "Gayflo: Link this folder to a project" },
+      { "command": "gayflo.pullProject", "title": "Gayflo: Download the project's files into this folder" },
+      { "command": "gayflo.pushAll", "title": "Gayflo: Upload every file in this folder" },
+      { "command": "gayflo.openPreview", "title": "Gayflo: Open the project in the browser" },
+      { "command": "gayflo.showBuild", "title": "Gayflo: Show build result" },
+      { "command": "gayflo.showLogs", "title": "Gayflo: Show app logs" }
+    ],
+    "configuration": {
+      "title": "Gayflo",
+      "properties": {
+        "gayflo.server": { "type": "string", "default": "", "markdownDescription": "Address of the Gayflo API. Leave empty to use `GAYFLO_API`, your `gayflo login`, or `http://127.0.0.1:4000`.", "scope": "machine" },
+        "gayflo.pushOnSave": { "type": "boolean", "default": true, "description": "Upload a file to Gayflo each time you save it (only in a folder linked to a project)." }
+      }
+    },
+    "mcpServerDefinitionProviders": [{ "id": "gayflo.mcp", "label": "Gayflo" }]
+  }
+}

@@ -452,11 +452,11 @@ describe('logs for agents (ADR-033): collected only while a token needs them', (
     for (let i = 0; i < 11; i++) {
       await alice.req('POST', logsUrl(pA), { events: Array.from({ length: 200 }, (_, j) => ({ k: 'console', level: 'log', text: `n${i * 200 + j}`, ts: 1 })) });
     }
-    const [{ n }] = await opened.db.select({ n: sql<number>`count(*)::int` }).from(schema.previewLogs).where(eq(schema.previewLogs.projectId, pA));
+    const [{ n }] = ( await opened.db.select({ n: sql<number>`count(*)::int` }).from(schema.previewLogs).where(eq(schema.previewLogs.projectId, pA))) as [{ n: number }];
     expect(n).toBeLessThanOrEqual(LOGS.consoleCap + 200); // pruned on a short timer, so it may briefly overshoot by one batch
     const tail = await as(t.secret, 'GET', logsUrl(pA, '?tail=1'));
     expect(tail.json.events[0].event.text).toBe('n2199'); // the newest survive
-    const [{ n: after }] = await opened.db.select({ n: sql<number>`count(*)::int` }).from(schema.previewLogs).where(eq(schema.previewLogs.projectId, pA));
+    const [{ n: after }] = ( await opened.db.select({ n: sql<number>`count(*)::int` }).from(schema.previewLogs).where(eq(schema.previewLogs.projectId, pA))) as [{ n: number }];
     expect(after).toBeLessThanOrEqual(LOGS.consoleCap);
     await opened.db.execute(sql`update preview_logs set created_at = now() - interval '25 hours' where project_id = ${pA}`);
     expect((await as(t.secret, 'GET', logsUrl(pA))).json.events).toHaveLength(0);
