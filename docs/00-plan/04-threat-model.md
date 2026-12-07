@@ -116,6 +116,13 @@ Boundaries: **(B1)** internet↔API; **(B2)** API↔worker; **(B3)** preview ori
 | T-46 | Logs with personal data reach a tool nobody meant to give them | I | browser → API → tool | Not uploaded unless an active `logs:read` key covers the project (ADR-033); server-side redaction; 24 h retention; only the owner or a `logs:read` key reads | \"logs for agents\"; e2e `log-sharing` stops after revoke |
 | T-47 | The VS Code extension uploads files it should not (secrets, vendored code), or runs in a folder the user does not trust | I | editor → API | Trusted folders only; skips hidden files, `node_modules`, build output, over 2 MB; upload only in a linked folder | `packages/vscode/test` |
 
+## 5d. Added in Phase 4 (LAN mode, documentation pages)
+
+| ID | Threat | Category | Boundary | Controls | Test |
+|---|---|---|---|---|---|
+| T-48 | LAN mode puts a service on a network the user does not control: another device reaches the preview server, or reads a share link off the air (the link is plain `http`) | I | network → preview | Off unless `--lan`; only the **preview** server listens on the network (the app and API stay on loopback, `devBinds`); the preview serves only valid share links and a health check; link secrets are 128-bit so they cannot be guessed; the page warns that the link travels unencrypted, to use a trusted network and to stop LAN mode afterwards; links can be turned off at once. **Residual:** someone who can watch the Wi-Fi can read a link while it is in use. | `packages/core/test/net.test.ts` (what each mode binds), `scripts/lan-check.mts` (a phone-shaped browser by the network address; the preview refuses non-link paths). Reachability of the app and API from another device was NOT tested: the sandbox's port forwarder makes that test lie. |
+| T-49 | A documentation page runs script in the app origin (raw HTML or a `javascript:` link in Markdown) | E | docs content → web app | Pages are Markdown rendered by `@gayflo/docs`: raw HTML is shown as text, links are limited to `http(s)`, `/`, `#`, `mailto`, code is escaped, slugs are checked against `^[a-z0-9-]+$` before any file is read. Pages are part of the repository, not user input. | `packages/docs/test/docs.test.ts` "the Markdown renderer is safe" |
+
 ## 6. Residual risks accepted for Phases 1–4
 1. `process` worker runtime is not a hostile-code boundary (A4) — mitigated by invite-only access and by the fact that bundling doesn't execute user code.
 2. No DDoS protection beyond rate limiting until G5.

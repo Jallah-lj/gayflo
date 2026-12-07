@@ -35,13 +35,14 @@ Options:
   -v, --version
 
 The token comes from GAYFLO_TOKEN if set, otherwise from "gayflo login".
+Exit codes: 0 done, 1 failed, 2 wrong usage.
 Run "gayflo <command> --help" for the options of one command.
 `;
 
 export const COMMAND_HELP: Record<string, string> = {
   login: `gayflo login [--token-stdin] [--server <url>]
 
-Saves a token so the other commands can use it. Create the token in Gayflo (Connect tools > New token), then either:
+Saves a token so the other commands can use it. Create the key in Gayflo (Connect tools > New key), then either:
   gayflo login                 paste it when asked (nothing is shown as you type)
   echo $TOKEN | gayflo login --token-stdin
 Avoid --token <value>: it ends up in your shell history. The token is checked with the server before it is saved.
@@ -69,7 +70,8 @@ Opens the project in your browser (you need to be signed in to Gayflo there). --
   mcp: `gayflo mcp [--client <name>]
 
 Prints what to paste into your AI tool so it can use this Gayflo account through the saved login. No token is written into it.
-  (default)       the portable "mcpServers" JSON: Claude Code (.mcp.json), Cursor (.cursor/mcp.json), VS Code (.mcp.json), Gemini CLI (settings.json)
+  (default)       the portable "mcpServers" JSON: Claude Code (.mcp.json), Cursor (.cursor/mcp.json), Gemini CLI (settings.json)
+  --client vscode         the same for VS Code Copilot (.mcp.json, or ~/.copilot/mcp-config.json), with the fields it expects
   --client claude-code    the "claude mcp add" command
   --client codex          the block for ~/.codex/config.toml
 Run "gayflo login" first. The tool only gets what the token's scopes allow.`,

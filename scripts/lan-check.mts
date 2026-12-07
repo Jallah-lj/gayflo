@@ -75,7 +75,7 @@ try {
   // a phone: small touch screen, reaching the preview by the network address
   const exe = process.env.GAYFLO_CHROMIUM ?? '/tmp/chromium';
   const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-gpu'], env: { ...process.env, LD_LIBRARY_PATH: process.env.GAYFLO_CHROMIUM_LIBS ?? '/tmp/al2023x/lib' } });
-  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, colorScheme: 'dark', isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
   const page = await ctx.newPage();
   const errors: string[] = [];
   const notFound: string[] = [];
@@ -90,6 +90,11 @@ try {
   ok('a phone-shaped browser opens the share link by the network address and the app renders');
   await page.screenshot({ path: join(process.cwd(), 'e2e/out/15-lan-phone.png') }).catch(() => {});
 
+  // docs/iphone.md and android.md: on a real phone the app is given the phone's own window size and colour scheme
+  // (the simulation applies only inside the workbench). Here the "phone" is 393 px wide and set to dark.
+  await call('PUT', `/v1/projects/${project.id}/files/App.tsx`, { content: "import { Text, View, useColorScheme, useWindowDimensions } from 'react-native';\nexport default function App() { const { width } = useWindowDimensions(); const s = useColorScheme(); return <View style={{ flex: 1, justifyContent: 'center' }}><Text>{'probe width=' + Math.round(width) + ' scheme=' + s}</Text></View>; }\n" });
+  await inner.getByText('probe width=393 scheme=dark').waitFor({ timeout: 15_000 });
+  ok("the app sees the phone's real window width (393) and colour scheme (dark), not a simulated device");
   const t = Date.now();
   await call('PUT', `/v1/projects/${project.id}/files/App.tsx`, { content: "import { Text, View } from 'react-native';\nexport default function App() { return <View style={{ flex: 1, justifyContent: 'center' }}><Text style={{ fontSize: 28 }}>Changed on the laptop</Text></View>; }\n" });
   await inner.getByText('Changed on the laptop').waitFor({ timeout: 15_000 });

@@ -44,6 +44,7 @@ export default function Connect() {
         <Link href="/projects" aria-label="gayflo, all projects"><Wordmark /></Link>
         <nav className="flex items-center gap-4 text-ui text-ink-2" aria-label="Main">
           <Link href="/projects" className="underline underline-offset-4">Projects</Link>
+          <Link href="/docs/ai-assistants" className="underline underline-offset-4">Help</Link>
           <span className="font-mono">{me.email}</span>
         </nav>
       </header>

@@ -24,9 +24,9 @@ Nothing in Phase 1+ that depends on a BLOCKING question starts until it is answe
 | ID | Question | Why it matters | Blocks | Default |
 |---|---|---|---|---|
 | Q4b | Exact iPhone and Android models and OS versions? | Run logs and the device catalogue (doc 12) must name real devices | The first real-device sign-off | None; the column stays `NOT RUN` |
-| **Q13** | **How should a phone reach the share link in Phase 1, with no domain?** Goal 2 asks for a link viewable on iOS and Android, but `localhost` is unreachable from a phone. | This is a conflict between the answer to Q3 and the Phase 1 goal. It decides where `gayflo dev` and the preview server bind. | **Phase 1 phone demo (BLOCKING)** | See options below |
+| **Q13 (ANSWERED 2026-12-07: option (a), LAN mode, opt-in with a warning; see ADR-039)** | **How should a phone reach the share link in Phase 1, with no domain?** Goal 2 asks for a link viewable on iOS and Android, but `localhost` is unreachable from a phone. | This is a conflict between the answer to Q3 and the Phase 1 goal. It decides where `gayflo dev` and the preview server bind. | **Phase 1 phone demo (BLOCKING)** | See options below |
 
-**Q13 options (not chosen yet):**
+**Q13 options (the owner chose (a) at the start of Phase 4; built as `npm run dev -- --lan`):**
 - **(a) Same-Wi-Fi LAN mode.** The preview server binds to the LAN only after an explicit flag and warning (T-22). The phone opens `http://<laptop-ip>:<port>/…`. It needs no domain, but both devices must be on the same network. Per-project subdomains don't exist, so isolation falls back to per-project *ports*, which is weaker than ADR-008.
 - **(b) Use the sandbox's own preview host** (`https://<port>-<sandbox>.e2b.app`) for demos. It is reachable from a phone, but it is not a domain you control and not a production design. It would be labelled dev-only.
 - **(c) Wait for Q3.**

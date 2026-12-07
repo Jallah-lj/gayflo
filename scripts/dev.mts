@@ -15,6 +15,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { IPV4, devBinds, lanCandidates } from '@gayflo/core';
@@ -71,6 +72,21 @@ const origins = {
   preview: process.env.PREVIEW_ORIGIN ?? (viaProxy ? host(ports.preview) : lanHost ? `http://${lanHost}:${ports.preview}` : `http://127.0.0.1:${ports.preview}`),
   apiWs: process.env.API_WS_ORIGIN ?? (viaProxy ? host(ports.api).replace('https', 'wss') : `ws://127.0.0.1:${ports.api}`),
 };
+
+// Fail early and plainly when another copy is already running (otherwise the first sign is a stack trace from one child).
+const wanted = [['app', ports.web, 'WEB_PORT'], ['API', ports.api, 'API_PORT'], ['preview', ports.preview, 'PREVIEW_PORT']] as const;
+for (const [what, port, envName] of wanted) {
+  const busy = await new Promise<boolean>((resolve) => {
+    const t = createServer();
+    t.once('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'EADDRINUSE'));
+    t.listen(port, '127.0.0.1', () => t.close(() => resolve(false)));
+  });
+  if (busy) {
+    console.error(`\nPort ${port} (the ${what}) is already in use. Is Gayflo already running in another window? Close that one and try again.\nTo use other ports instead:  ${process.platform === 'win32' ? `$env:${envName}=${port + 1}; npm run dev` : `${envName}=${port + 1} npm run dev`}\n`);
+    process.exit(1);
+  }
+}
+
 const binds = devBinds(expose ? 'expose' : lan ? 'lan' : 'local');
 
 const base = {

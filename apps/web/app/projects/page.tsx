@@ -74,6 +74,7 @@ export default function Projects() {
         <Wordmark />
         <div className="flex items-center gap-4 text-ui text-ink-2">
           <Link href="/connect" className="underline underline-offset-4">Connect tools</Link>
+          <Link href="/docs" className="underline underline-offset-4">Docs</Link>
           <span className="font-mono">{me.email}</span>
           <Button variant="quiet" onClick={signOut}>
             Sign out

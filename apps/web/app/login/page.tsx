@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ApiError, api } from '@/lib/api';
@@ -44,6 +45,7 @@ export default function Login() {
   return (
     <main className="mx-auto flex min-h-full max-w-[28rem] flex-col justify-center gap-6 px-6 py-16">
       <Wordmark />
+      <p className="text-ui text-ink-3">New here? <Link href="/docs/quickstart" className="underline underline-offset-4">Read the quickstart</Link>.</p>
       <h1 className="font-serif text-h1 text-ink">Sign in</h1>
       {step === 'email' ? (
         <form onSubmit={start} className="flex flex-col gap-4">

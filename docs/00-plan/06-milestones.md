@@ -93,3 +93,7 @@ Built and automatically verified in headless desktop Chromium; the real-device c
 
 ## M3 status (2026-12-07)
 Built and automatically verified; real external assistant and real VS Code install are **not run**. See `docs/phase-3/README.md`. Deviations from the scope above: six scopes instead of four (ADR-032); logs reach tools only while a workbench is open (ADR-033); web assistants (OAuth over public HTTPS) wait for hosting.
+
+## M4 status (2026-12-07)
+Built and checked by the author. **The exit criterion that matters is not met: no one but the author has followed any page.** See `docs/phase-4/README.md`. What exists: seven pages plus an index, with the stamp on each; the CLI reference generated with a diff test; a claims table (58 rows; 3 are `NOT VERIFIED`); link, code-block and claims checks (`npm run verify:docs`); a browser walk of the quickstart (`npm run docs-walk`); LAN mode so a phone can open a preview. Not met: the timed run by a newcomer (quickstart target 15:00), a real iPhone and Android phone, a real VS Code install. CI file written but never run on GitHub.
+

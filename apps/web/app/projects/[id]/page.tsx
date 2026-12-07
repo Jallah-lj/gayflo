@@ -185,6 +185,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
             {connection === 'live' ? 'Connected' : connection === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
           </span>
           <Link href="/connect" className="text-ui text-ink-2 underline underline-offset-4">Connect tools</Link>
+          <Link href="/docs" target="_blank" className="text-ui text-ink-2 underline underline-offset-4">Docs</Link>
           <Button variant="primary" onClick={() => setShare(true)}>Share</Button>
         </div>
       </header>
