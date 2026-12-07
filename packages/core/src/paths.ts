@@ -1,0 +1,35 @@
+import { FILE_LIMITS } from './limits.ts';
+
+export type PathResult = { ok: true; path: string } | { ok: false; reason: string };
+
+const SEGMENT = /^[A-Za-z0-9._@+()-]+$/;
+
+/**
+ * The ONE place project file paths are validated (threat T-02). It REJECTS, never "cleans up":
+ * a sanitizer that rewrites `..//x` into something else is how traversal bugs are born.
+ * API, worker and (later) CLI all call this.
+ */
+export function normalizePath(input: unknown): PathResult {
+  if (typeof input !== 'string') return { ok: false, reason: 'path must be a string' };
+  if (input.length === 0) return { ok: false, reason: 'path is empty' };
+  if (input.length > FILE_LIMITS.maxPathLength) return { ok: false, reason: 'path is too long' };
+  if (input !== input.normalize('NFC')) return { ok: false, reason: 'path must be NFC-normalised' };
+  if (input.includes('\\')) return { ok: false, reason: 'backslashes are not allowed' };
+  if (input.startsWith('/')) return { ok: false, reason: 'path must be relative' };
+  if (input.endsWith('/')) return { ok: false, reason: 'path must name a file' };
+  const segments = input.split('/');
+  if (segments.length > FILE_LIMITS.maxDepth) return { ok: false, reason: 'path is too deep' };
+  for (const seg of segments) {
+    if (seg === '' ) return { ok: false, reason: 'empty path segment' };
+    if (seg === '.' || seg === '..') return { ok: false, reason: 'dot segments are not allowed' };
+    if (seg.length > FILE_LIMITS.maxSegmentLength) return { ok: false, reason: 'path segment is too long' };
+    if (!SEGMENT.test(seg)) return { ok: false, reason: 'path contains a character that is not allowed' };
+    if (seg.endsWith('.')) return { ok: false, reason: 'segment may not end with a dot' };
+  }
+  const dot = input.lastIndexOf('.');
+  const ext = dot > input.lastIndexOf('/') ? input.slice(dot).toLowerCase() : '';
+  if (!(FILE_LIMITS.allowedExtensions as readonly string[]).includes(ext)) {
+    return { ok: false, reason: `file type ${ext || '(none)'} is not supported in Phase 1` };
+  }
+  return { ok: true, path: input };
+}

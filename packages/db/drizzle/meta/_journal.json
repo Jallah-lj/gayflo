@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796646307793,
+      "tag": "0000_foamy_rumiko_fujikawa",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" }, { "path": "packages/db" }, { "path": "packages/storage" }, { "path": "packages/bundler" },
+    { "path": "packages/templates" }, { "path": "packages/devices" }, { "path": "apps/worker" }, { "path": "apps/api" }, { "path": "apps/preview" }
+  ]
+}
