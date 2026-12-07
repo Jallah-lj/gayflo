@@ -14,6 +14,20 @@ describe('which address a phone should use', () => {
     expect(c[0]).toMatchObject({ name: 'Wi-Fi', kind: 'home-or-office' });
     expect(c[1]!.kind).toBe('virtual');
   });
+  it("a Windows laptop with WSL, VirtualBox and Wi-Fi: picks the Wi-Fi address, not VirtualBox's ordinary-looking 192.168.56.1", () => {
+    // The real adapter table from a user's ipconfig (2026-12-07): the VirtualBox adapter is simply called "Ethernet 3".
+    const c = lanCandidates({
+      'vEthernet (WSL (Hyper-V firewall))': [v4('172.24.240.1')],
+      'Ethernet 3': [v4('192.168.56.1')],
+      'WiFi 2': [v4('192.168.1.76')],
+    });
+    expect(c.map((x) => x.address)).toEqual(['192.168.1.76', '172.24.240.1', '192.168.56.1']);
+    expect(c.find((x) => x.address === '192.168.56.1')!.kind).toBe('virtual');
+  });
+  it('a Wi-Fi adapter outranks Ethernet on the same kind of range', () => {
+    const c = lanCandidates({ Ethernet: [v4('192.168.0.9')], 'Wi-Fi': [v4('192.168.1.5')] });
+    expect(c.map((x) => x.address)).toEqual(['192.168.1.5', '192.168.0.9']);
+  });
   it('ranks other private ranges above public ones, and 10.x above a VPN-like name', () => {
     const c = lanCandidates({ Ethernet: [v4('10.0.4.9')], Other: [v4('100.64.0.2')], 'Tailscale': [v4('10.99.0.1')] });
     expect(c.map((x) => x.address)).toEqual(['10.0.4.9', '100.64.0.2', '10.99.0.1']);

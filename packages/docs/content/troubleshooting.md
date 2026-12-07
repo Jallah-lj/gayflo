@@ -50,7 +50,7 @@ Go down this list:
 
 ### LAN mode picked the wrong address
 
-The block printed at start lists the addresses it found. Choose yours:
+Computers with WSL, VirtualBox, Docker or a VPN have extra network adapters that a phone cannot reach. Gayflo puts Wi-Fi first and treats the usual virtual ranges (such as `192.168.56.x` from VirtualBox) as last choices, but it cannot know your network. The block printed at start lists every address it found. Use the one that `ipconfig` (Windows) shows under your Wi-Fi adapter, and name it yourself:
 
 ```bash
 npm run dev -- --lan --lan-host 192.168.1.23

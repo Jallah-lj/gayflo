@@ -19,6 +19,15 @@ export const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1
 
 const VIRTUAL = /(vethernet|virtualbox|vmware|vmnet|docker|wsl|hyper-v|loopback|tailscale|zerotier|utun|veth|br-|tun\d|tap\d|vboxnet)/i;
 
+/**
+ * Host-only and bridge networks that virtual machines and containers create. Their adapters often have an ordinary name
+ * ("Ethernet 3") but a phone cannot reach them: VirtualBox host-only 192.168.56.x, docker-machine 192.168.99.x,
+ * libvirt 192.168.122.x, Docker 172.17.x.x.
+ */
+const VIRTUAL_SUBNETS = [/^192\.168\.56\./, /^192\.168\.99\./, /^192\.168\.122\./, /^172\.17\./];
+/** Names that are almost certainly the Wi-Fi the phone is on. */
+const WIFI_NAME = /(wi-?fi|wlan|wireless|airport|^en0$|^wlp)/i;
+
 /** Addresses a phone cannot use: loopback, link-local (169.254), unspecified, multicast, IPv6. */
 function usableV4(i: NetIf): boolean {
   const fam = i.family === 4 || i.family === 'IPv4';
@@ -40,10 +49,11 @@ export function lanCandidates(table: Record<string, NetIf[] | undefined>): LanCa
   for (const [name, list] of Object.entries(table)) {
     for (const i of list ?? []) {
       if (!usableV4(i)) continue;
-      const virtual = VIRTUAL.test(name);
+      const virtual = VIRTUAL.test(name) || VIRTUAL_SUBNETS.some((r) => r.test(i.address));
       const priv = isPrivate(i.address);
       const kind: LanCandidate['kind'] = virtual ? 'virtual' : priv && i.address.startsWith('192.168.') ? 'home-or-office' : priv ? 'private' : 'other';
-      const rank = virtual ? 3 : kind === 'home-or-office' ? 0 : kind === 'private' ? 1 : 2;
+      // Wi-Fi adapters come first among equals: with Ethernet, VPN and VM adapters present, Wi-Fi is the one a phone shares.
+      const rank = virtual ? 3 : (kind === 'home-or-office' ? 0 : kind === 'private' ? 1 : 2) - (WIFI_NAME.test(name) ? 0.5 : 0);
       out.push({ address: i.address, name, kind, rank });
     }
   }
