@@ -1,9 +1,9 @@
 import { ClientError, redactTokens } from '@gayflo/client';
 import { flagOn, parseArgs } from './args.ts';
-import { COMMAND_HELP, HELP, VERSION, dev, init, link, login, logout, logs, open, realOpenUrl, realPrompt, realReadStdin, token } from './commands.ts';
+import { COMMAND_HELP, HELP, VERSION, dev, init, link, login, logout, logs, mcp, open, realOpenUrl, realPrompt, realReadStdin, token } from './commands.ts';
 import { CliError, type Io } from './io.ts';
 
-const COMMANDS: Record<string, (io: Io, p: ReturnType<typeof parseArgs>) => Promise<number>> = { login, logout, token, init, link, open, logs, dev };
+const COMMANDS: Record<string, (io: Io, p: ReturnType<typeof parseArgs>) => Promise<number>> = { login, logout, token, init, link, open, logs, dev, mcp };
 
 /** Run one command. Returns the exit code: 0 ok, 1 failed, 2 wrong usage. Never prints a token. */
 export async function run(argv: string[], io: Io): Promise<number> {

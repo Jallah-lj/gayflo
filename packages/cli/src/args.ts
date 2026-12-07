@@ -7,7 +7,7 @@ export interface Parsed {
 
 const SHORT: Record<string, string> = { h: 'help', v: 'version', j: 'json' };
 /** flags that take a value; every other flag is a switch */
-export const VALUE_FLAGS = new Set(['server', 'token', 'kind', 'tail', 'dir', 'expires', 'project']);
+export const VALUE_FLAGS = new Set(['server', 'token', 'kind', 'tail', 'dir', 'expires', 'project', 'client']);
 
 export function parseArgs(argv: string[]): Parsed {
   const flags = new Map<string, string | true>();

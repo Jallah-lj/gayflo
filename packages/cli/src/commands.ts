@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { looksLikeToken } from '@gayflo/core';
@@ -23,6 +24,7 @@ Usage: gayflo <command> [options]
   dev                   Keep this folder and the project in sync while you edit
   logs                  Print the console (or --kind network) logs from the running app
   open                  Open the project in your browser
+  mcp                   Print the setting that connects an AI tool (Claude Code, Cursor, VS Code, Codex, Gemini CLI)
   token                 Show what the saved token may do ("token revoke" switches it off)
   logout                Forget the saved token on this computer
 
@@ -64,6 +66,13 @@ Prints what the running app logged. Logs arrive only while the project is open i
   open: `gayflo open [--print]
 
 Opens the project in your browser (you need to be signed in to Gayflo there). --print only shows the address.`,
+  mcp: `gayflo mcp [--client <name>]
+
+Prints what to paste into your AI tool so it can use this Gayflo account through the saved login. No token is written into it.
+  (default)       the portable "mcpServers" JSON: Claude Code (.mcp.json), Cursor (.cursor/mcp.json), VS Code (.mcp.json), Gemini CLI (settings.json)
+  --client claude-code    the "claude mcp add" command
+  --client codex          the block for ~/.codex/config.toml
+Run "gayflo login" first. The tool only gets what the token's scopes allow.`,
   token: `gayflo token [revoke]
 
 Shows the name, scopes, projects and expiry of the saved token. "token revoke" switches this token off for good.`,
@@ -142,6 +151,40 @@ export async function token(io: Io, p: Parsed): Promise<number> {
   const projects = i.token.allProjects ? 'all of your projects' : i.token.projects.map((x) => x.name).join(', ');
   emit(io, p, { server: cred.server, source: cred.source, ...i },
     [`Token "${i.token.name}" (${i.token.prefix}…) for ${i.user.email}`, `  from      ${cred.source === 'environment' ? 'GAYFLO_TOKEN' : 'gayflo login'}`, `  server    ${cred.server}`, `  scopes    ${i.token.scopes.join(', ')}`, `  projects  ${projects}`, `  expires   ${i.token.expiresAt.slice(0, 10)}`].join('\n'));
+  return 0;
+}
+
+// ---------------------------------------------------------------- mcp
+
+/** Where the stdio launcher lives. It sits next to this package in the repo. */
+export const MCP_LAUNCHER = fileURLToPath(new URL('../../mcp/bin/gayflo-mcp.mjs', import.meta.url));
+
+const tomlStr = (v: string) => `'${v.replace(/'/g, "''")}'`; // literal string: backslashes in Windows paths stay as they are
+
+export function mcpSnippet(client: string, api: string | null, launcher: string = MCP_LAUNCHER): string {
+  const env = api ? { GAYFLO_API: api } : null;
+  if (client === 'claude-code') {
+    const e = env ? ` --env GAYFLO_API=${JSON.stringify(api)}` : '';
+    return `claude mcp add --transport stdio${e} gayflo -- node ${JSON.stringify(launcher)}`;
+  }
+  if (client === 'codex') {
+    return [`[mcp_servers.gayflo]`, `command = 'node'`, `args = [${tomlStr(launcher)}]`, ...(env ? [`[mcp_servers.gayflo.env]`, `GAYFLO_API = ${tomlStr(api!)}`] : [])].join('\n');
+  }
+  if (client === 'json') return JSON.stringify({ mcpServers: { gayflo: { command: 'node', args: [launcher], ...(env ? { env } : {}) } } }, null, 2);
+  throw new CliError(`Unknown client "${client}". Use: json (default), claude-code or codex.`, 2);
+}
+
+export async function mcp(io: Io, p: Parsed): Promise<number> {
+  const cred = creds(io, p);
+  const client = flagStr(p, 'client') ?? 'json';
+  // A non-default server address has to travel with the setting; the default does not.
+  const api = cred.server === 'http://127.0.0.1:4000' ? null : cred.server;
+  const text = mcpSnippet(client, api);
+  if (flagOn(p, 'json')) io.out(JSON.stringify({ client, launcher: MCP_LAUNCHER, snippet: text }, null, 2) + '\n');
+  else {
+    io.out(text + '\n');
+    if (!cred.token) io.err('Note: you are not logged in yet. Run "gayflo login" first, or the tool will not be able to start.\n');
+  }
   return 0;
 }
 

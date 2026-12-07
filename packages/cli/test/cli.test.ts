@@ -149,6 +149,51 @@ describe('login, token, logout', () => {
   });
 });
 
+describe('mcp', () => {
+  it('prints the portable JSON pointing at a launcher that exists, with no token in it', async () => {
+    const t = await tok();
+    const s = session({ token: t.secret });
+    expect(await s.run(['mcp'])).toBe(0);
+    const j = JSON.parse(s.text());
+    const entry = j.mcpServers.gayflo;
+    expect(entry.command).toBe('node');
+    expect(existsSync(entry.args[0])).toBe(true);
+    expect(entry.args[0]).toMatch(/gayflo-mcp\.mjs$/);
+    expect(s.text()).not.toContain(t.secret);
+    expect(s.text()).not.toContain('gfl_');
+    expect(entry.env).toEqual({ GAYFLO_API: 'http://api.test' }); // the test server is not the default address, so it travels with the setting
+    const dflt = session({ token: t.secret });
+    delete dflt.io.env.GAYFLO_API;
+    await dflt.run(['mcp']);
+    expect(JSON.parse(dflt.text()).mcpServers.gayflo.env).toBeUndefined(); // the default address is implied
+  });
+  it('carries a non-default server address, and has claude-code and codex forms', async () => {
+    const s = session({ token: (await tok()).secret });
+    s.io.env.GAYFLO_API = 'https://gayflo.example.org';
+    expect(await s.run(['mcp'])).toBe(0);
+    expect(JSON.parse(s.text()).mcpServers.gayflo.env).toEqual({ GAYFLO_API: 'https://gayflo.example.org' });
+    s.out.length = 0;
+    await s.run(['mcp', '--client', 'claude-code']);
+    expect(s.text()).toMatch(/^claude mcp add --transport stdio --env GAYFLO_API="https:\/\/gayflo\.example\.org" gayflo -- node ".*gayflo-mcp\.mjs"\n$/);
+    s.out.length = 0;
+    await s.run(['mcp', '--client', 'codex']);
+    expect(s.text()).toMatch(/\[mcp_servers\.gayflo\]\ncommand = 'node'\nargs = \['.*gayflo-mcp\.mjs'\]\n\[mcp_servers\.gayflo\.env\]\nGAYFLO_API = 'https:\/\/gayflo\.example\.org'/);
+    expect(await s.run(['mcp', '--client', 'emacs'])).toBe(2);
+  });
+  it('a Windows path survives in every format', async () => {
+    const { mcpSnippet } = await import('../src/commands.ts');
+    const win = 'C:\\Users\\Jallah\\GG\\gayflo\\packages\\mcp\\bin\\gayflo-mcp.mjs';
+    expect(JSON.parse(mcpSnippet('json', null, win)).mcpServers.gayflo.args[0]).toBe(win);
+    expect(mcpSnippet('codex', null, win)).toContain(`'${win}'`);
+    expect(mcpSnippet('claude-code', null, win)).toContain(JSON.stringify(win));
+  });
+  it('warns when not logged in', async () => {
+    const s = session();
+    expect(await s.run(['mcp'])).toBe(0);
+    expect(s.errText()).toContain('gayflo login');
+  });
+});
+
 describe('init and link', () => {
   it('init downloads the project into a folder and links it; existing files are kept unless --force', async () => {
     const t = await tok();
