@@ -99,6 +99,8 @@ run(
   [NEXT, 'dev', '-p', String(ports.web), '-H', bind],
   {
     API_URL: `http://127.0.0.1:${ports.api}`,
+    // Opening the app at the preview's host name would disable the preview (shared cookies), so redirect to the web origin.
+    WEB_CANONICAL_ORIGIN: new URL(origins.web).hostname !== new URL(origins.preview).hostname ? origins.web : undefined,
     NEXT_PUBLIC_PREVIEW_ORIGIN: origins.preview,
     NEXT_PUBLIC_API_WS_ORIGIN: origins.apiWs,
   },
