@@ -53,7 +53,7 @@ async function step(name: string, fn: () => Promise<string | void>) {
 let stack: ChildProcess | null = null;
 let current: Page | null = null;
 async function startStack() {
-  stack = spawn('npx', ['tsx', 'scripts/dev.mts'], {
+  stack = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), 'scripts/dev.mts'], {
     env: { ...process.env, DATA_DIR: dataDir, WEB_PORT: String(ports.web), API_PORT: String(ports.api), PREVIEW_PORT: String(ports.preview), WEB_ORIGIN: WEB, PREVIEW_ORIGIN: `http://127.0.0.1:${ports.preview}`, API_WS_ORIGIN: `ws://127.0.0.1:${ports.api}` },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,

@@ -18,4 +18,6 @@ npm run dev     # http://localhost:3000
 npm test        # 192 tests
 ```
 
+**Platforms.** Developed and tested on Linux with Node 22. The dev stack (`npm run dev`) and `npm test` are meant to work on Windows and macOS too, but that is **not verified by the author**: a Windows launch error (`spawn npx ENOENT`) was reported and fixed on 2026-12-07 by starting child processes with Node directly instead of `npx`. `npm run e2e` and `npm run bench:latency` use a Linux-only headless Chromium and are Linux-only (use WSL2 on Windows). If something fails on your machine, please report the first error lines.
+
 Start at [docs/00-plan/README.md](docs/00-plan/README.md). Read [08 — assumptions and open questions](docs/00-plan/08-assumptions-and-questions.md) first.

@@ -12,7 +12,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
+
+// Children are started with this very Node binary, never through `npx`: on Windows `npx` is `npx.cmd`, which
+// `spawn` cannot start without a shell (error "spawn npx ENOENT"). This works the same on Windows, macOS and Linux.
+const requireFromWeb = createRequire(join(process.cwd(), 'apps/web/package.json'));
+const TSX = ['--import', import.meta.resolve('tsx')];
+const NEXT = requireFromWeb.resolve('next/dist/bin/next');
 
 const expose = process.argv.includes('--expose');
 const ROOT = process.cwd();
@@ -76,20 +83,20 @@ function shutdown(code = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
-run('api', 'npx', ['tsx', 'apps/api/src/main.ts'], {
+run('api', process.execPath, [...TSX, 'apps/api/src/main.ts'], {
   API_HOST: bind,
   API_PORT: String(ports.api),
   ALLOW_UNSAFE_WORKER: expose ? '1' : undefined,
 });
-run('preview', 'npx', ['tsx', 'apps/preview/src/main.ts'], {
+run('preview', process.execPath, [...TSX, 'apps/preview/src/main.ts'], {
   PREVIEW_HOST: bind,
   PREVIEW_PORT: String(ports.preview),
   API_URL: `http://127.0.0.1:${ports.api}`,
 });
 run(
   'web',
-  'npx',
-  ['next', 'dev', '-p', String(ports.web), '-H', bind],
+  process.execPath,
+  [NEXT, 'dev', '-p', String(ports.web), '-H', bind],
   {
     API_URL: `http://127.0.0.1:${ports.api}`,
     NEXT_PUBLIC_PREVIEW_ORIGIN: origins.preview,

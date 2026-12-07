@@ -1,6 +1,7 @@
 import * as esbuild from 'esbuild';
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { BUILD_LIMITS, FILE_LIMITS, normalizePath, sha256Hex, type Diagnostic } from '@gayflo/core';
 
 const require = createRequire(import.meta.url);
@@ -10,7 +11,7 @@ const VENDOR_MODULES = ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', '
 const VENDOR_SOURCE: Record<string, string> = { 'react-native': 'react-native-web' };
 
 /** Our own vendor modules (not an npm package we load): compiled from source into the vendor bundle. */
-const OWN_VENDOR: Record<string, string> = { 'react-native-safe-area-context': new URL('./vendor/safe-area.ts', import.meta.url).pathname };
+const OWN_VENDOR: Record<string, string> = { 'react-native-safe-area-context': fileURLToPath(new URL('./vendor/safe-area.ts', import.meta.url)) };
 const OWN_EXPORTS: Record<string, string[]> = {
   'react-native-safe-area-context': ['SafeAreaProvider', 'SafeAreaView', 'SafeAreaInsetsContext', 'SafeAreaFrameContext', 'useSafeAreaInsets', 'useSafeAreaFrame', 'useSafeArea', 'initialWindowMetrics'],
 };
@@ -114,7 +115,7 @@ export async function buildVendor(): Promise<{ hash: string; code: string }> {
     `};`,
   ].join('\n');
   const r = await esbuild.build({
-    stdin: { contents: entry, resolveDir: new URL('.', import.meta.url).pathname, loader: 'js' },
+    stdin: { contents: entry, resolveDir: fileURLToPath(new URL('.', import.meta.url)), loader: 'js' },
     bundle: true,
     write: false,
     format: 'iife',
