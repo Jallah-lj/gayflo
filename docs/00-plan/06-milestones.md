@@ -84,3 +84,6 @@ Only after Q2/Q5 answered and a container runtime is available. Expo dev server 
 - If the day-1 spike (R-02) fails, M1 stops; re-plan the bundler before anything else.
 - If NFR-01 p95 > 1.5 s after M1, no M2 work starts until a profile and fix plan exist.
 - If the 15-minute walkthrough exceeds 20:00 in M4, the product is simplified before docs are polished.
+
+## M1 status (2026-12-07)
+Built and automatically verified; the real-device exit criterion is **not met**. See `docs/phase-1/README.md` for the checkpoint (BUILT / VERIFY / REMAINS / RED), measured NFR-01 results and the security evidence table. Two deviations from this plan are recorded there: T-04 mitigated by sandbox instead of sub-domains (no domain, Q3) and T-10 without a separate CSRF token.
