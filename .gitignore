@@ -1,10 +1,15 @@
-node_modules/
-.data/
-.next/
-dist/
 *.log
+.DS_Store
+.data/
 .env
 .env.local
-.DS_Store
-e2e/artifacts/
+.next/
+apps/web/AGENTS.md
 coverage/
+dist/
+e2e/artifacts/
+e2e/out/
+node_modules/
+# Next writes this on dev start unless agentRules is false (it is)
+*.tsbuildinfo
+apps/web/next-env.d.ts

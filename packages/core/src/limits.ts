@@ -32,3 +32,6 @@ export const LOGIN = {
 
 export const TEMPLATES = ['blank', 'tabs', 'list-detail'] as const;
 export type TemplateId = (typeof TEMPLATES)[number];
+
+/** Editor autosave delay. Part of the NFR-01 budget (edit → visible), so the benchmark reads the same constant. */
+export const EDITOR = { saveDebounceMs: 150 } as const;

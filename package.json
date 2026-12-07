@@ -3,18 +3,25 @@
   "private": true,
   "version": "0.1.0",
   "description": "Build, preview and test iOS and Android apps from one codebase, in real time.",
-  "engines": { "node": ">=22.18" },
-  "workspaces": ["apps/*", "packages/*"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "tsx scripts/dev.ts",
+    "dev": "tsx scripts/dev.mts",
     "test": "vitest run",
     "typecheck": "tsc -b tsconfig.json",
-    "e2e": "tsx scripts/e2e.ts",
-    "bench:latency": "tsx scripts/bench-latency.ts",
-    "lint": "tsx scripts/lint-tokens.ts"
+    "e2e": "tsx scripts/e2e.mts",
+    "bench:latency": "tsx scripts/bench-latency.mts",
+    "lint": "tsx scripts/lint-tokens.mts"
   },
   "devDependencies": {
+    "@sparticuz/chromium": "^158.0.0",
     "@types/node": "^22.10.0",
+    "playwright-core": "^1.65.2",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "vitest": "5.1.2"
