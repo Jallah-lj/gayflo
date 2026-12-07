@@ -2,9 +2,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_DEVICE_ID, deviceById, type ColorScheme, type Orientation } from '@gayflo/devices';
 
-export interface Sim { deviceId: string; orientation: Orientation; scheme: ColorScheme }
+/** `fit` shows the whole phone as large as the pane allows (up to 150%). `width` fills the pane's width (up to 150%) and the pane scrolls down. The others are fixed sizes. */
+export const ZOOMS = ['fit', 'width', '100', '125', '150'] as const;
+export type Zoom = (typeof ZOOMS)[number];
+export interface Sim { deviceId: string; orientation: Orientation; scheme: ColorScheme; zoom: Zoom }
 const KEY = 'gf.sim';
-const DEFAULT: Sim = { deviceId: DEFAULT_DEVICE_ID, orientation: 'portrait', scheme: 'light' };
+const DEFAULT: Sim = { deviceId: DEFAULT_DEVICE_ID, orientation: 'portrait', scheme: 'light', zoom: 'fit' };
 
 /** Parse whatever is in localStorage; anything unexpected falls back to the default (it is user-editable storage). */
 export function parseSim(raw: string | null): Sim {
@@ -15,6 +18,7 @@ export function parseSim(raw: string | null): Sim {
       deviceId: typeof o.deviceId === 'string' && deviceById(o.deviceId) ? o.deviceId : DEFAULT.deviceId,
       orientation: o.orientation === 'landscape' ? 'landscape' : 'portrait',
       scheme: o.scheme === 'dark' ? 'dark' : 'light',
+      zoom: ZOOMS.includes(o.zoom as Zoom) ? (o.zoom as Zoom) : 'fit',
     };
   } catch { return DEFAULT; }
 }

@@ -7,6 +7,8 @@ const ALL: Action[] = [
   'project.list', 'project.create', 'project.read', 'project.delete', 'file.read', 'file.write', 'file.delete',
   'build.trigger', 'build.read', 'share.manage', 'share.view', 'stage.view',
 ];
+// Phase 3 actions that only a session may take. They are checked separately below so the Phase 1 expectations stay as they were.
+const PHASE3_SESSION: Action[] = ['logs.read', 'logs.ingest', 'logs.clear', 'activity.read', 'change.revert'];
 
 describe('authorize()', () => {
   it('denies everything for anonymous', () => {
@@ -37,6 +39,18 @@ describe('authorize()', () => {
   });
 
   it('default-denies unknown actor kinds', () => {
+    expect(authorize({ kind: 'bogus', userId: 'alice' } as unknown as Actor, 'file.read', { ownerId: 'alice' })).toBe(false);
+    // a token actor without scopes or a project list is malformed and is refused, never guessed at
     expect(authorize({ kind: 'token', userId: 'alice' } as unknown as Actor, 'file.read', { ownerId: 'alice' })).toBe(false);
+  });
+
+  it('the session owner also holds the Phase 3 owner actions, and only on their own project', () => {
+    for (const a of PHASE3_SESSION) {
+      expect(authorize(alice, a, { ownerId: 'alice', projectId: 'p1' }), a).toBe(true);
+      expect(authorize(alice, a, { ownerId: 'bob', projectId: 'p1' }), a).toBe(false);
+      expect(authorize(share, a, { projectId: 'p1', ownerId: 'alice' }), `share ${a}`).toBe(false);
+    }
+    expect(authorize(alice, 'token.manage')).toBe(true);
+    expect(authorize(share, 'token.manage')).toBe(false);
   });
 });

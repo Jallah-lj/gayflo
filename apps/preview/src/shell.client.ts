@@ -17,6 +17,20 @@ const stage = document.getElementById('stage') as HTMLElement;
 const notice = document.getElementById('notice') as HTMLElement;
 const kind = document.body.dataset.kind;
 
+// Home-screen metadata for share links. The links are added here, not written into the HTML, because the token is
+// never put into the page (it lives only in the URL). The author's own stage (kind "stage") gets none.
+if (kind === 'share') {
+  const add = (rel: string, href: string, extra: Record<string, string> = {}) => {
+    const l = document.createElement('link');
+    l.rel = rel; l.href = href;
+    for (const [k, v] of Object.entries(extra)) l.setAttribute(k, v);
+    document.head.appendChild(l);
+  };
+  // credentials: a password-protected link keeps its unlock cookie for the manifest too
+  add('manifest', `${base}/manifest.webmanifest`, { crossorigin: 'use-credentials' });
+  add('apple-touch-icon', `${base}/icon/180.png`);
+}
+
 let vendor: { hash: string; code: string } | null = null;
 let loadedHash: string | null = null;
 let loading: string | null = null;

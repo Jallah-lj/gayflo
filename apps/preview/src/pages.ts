@@ -16,14 +16,16 @@ export function shellPage(kind: 'share' | 'stage', scriptHash: string, parents: 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow"><title>App preview</title>
-<style>${BASE_CSS}
+${kind === 'share' ? `<meta name="theme-color" content="#F3EFE6" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Gayflo preview"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+` : ''}<style>${BASE_CSS}
 body{display:flex;flex-direction:column}
 #stage{position:relative;flex:1;min-height:0}
 .frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
 .gone{margin:0;padding:48px 24px;text-align:center;color:var(--ink3)}
 #notice{position:absolute;left:8px;right:8px;bottom:8px;z-index:5;padding:8px 12px;border:1px solid var(--rule);background:var(--paper);font-size:13px;line-height:20px}
 #notice[data-tone=error]{border-color:var(--signal);color:var(--signal)}
-#bar{display:flex;align-items:center;justify-content:space-between;height:24px;padding:0 12px;border-top:1px solid var(--rule);font-size:12px;line-height:16px;color:var(--ink3)}
+#bar{display:flex;align-items:center;justify-content:space-between;height:24px;padding:0 12px env(safe-area-inset-bottom);box-sizing:content-box;border-top:1px solid var(--rule);font-size:12px;line-height:16px;color:var(--ink3)}
 #bar.closed span{display:none}#bar button{all:unset;cursor:pointer;padding:0 4px;min-width:24px;text-align:center}
 #bar button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 body[data-kind=stage] #bar{display:none}

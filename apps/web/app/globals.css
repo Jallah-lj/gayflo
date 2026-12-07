@@ -151,3 +151,27 @@ body {
 .cm-editor.cm-editor .cm-lintRange-error { background-image: none; text-decoration: underline wavy var(--signal); text-underline-offset: 3px; }
 .cm-editor.cm-editor .cm-lintRange-warning { background-image: none; text-decoration: underline wavy var(--warn); text-underline-offset: 3px; }
 .cm-tooltip.cm-tooltip { background: var(--paper-2); color: var(--ink); border: 1px solid var(--rule); border-radius: 0; }
+
+/* Documentation pages (rendered from Markdown by @gayflo/docs). Tokens only. */
+.doc { max-width: 44rem; }
+.doc > * + * { margin-top: 16px; }
+.doc h2 { font-family: var(--font-serif); font-size: 28px; line-height: 32px; margin-top: 48px; scroll-margin-top: 24px; }
+.doc h3 { font-size: 15px; line-height: 24px; font-weight: 600; margin-top: 32px; scroll-margin-top: 24px; }
+.doc p, .doc li { color: var(--ink); }
+.doc ul, .doc ol { padding-left: 24px; }
+.doc ul { list-style: square; }
+.doc ol { list-style: decimal; }
+.doc li + li { margin-top: 4px; }
+.doc a { text-decoration: underline; text-underline-offset: 4px; }
+.doc a:hover { color: var(--signal); }
+.doc code { font-family: var(--font-mono); font-size: 13px; background: var(--paper-2); padding: 0 4px; }
+.doc .doc-code { position: relative; border: 1px solid var(--rule); background: var(--paper-2); }
+.doc .doc-code pre { margin: 0; padding: 12px 16px; overflow-x: auto; }
+.doc .doc-code code { background: transparent; padding: 0; font-size: 13px; line-height: 20px; white-space: pre; }
+.doc .doc-code-lang { position: absolute; top: 4px; right: 8px; font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.doc blockquote { border-left: 2px solid var(--signal); padding: 4px 0 4px 16px; color: var(--ink-2); }
+.doc blockquote p { color: var(--ink-2); }
+.doc table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; display: block; overflow-x: auto; }
+.doc th { text-align: left; font-weight: 600; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--ink); white-space: nowrap; }
+.doc td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.doc td code, .doc th code { white-space: nowrap; }

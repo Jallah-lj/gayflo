@@ -1,0 +1,10 @@
+{
+  "name": "@gayflo/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The gayflo command line: link a folder to a project, keep it in sync, read logs.",
+  "bin": { "gayflo": "./bin/gayflo.mjs" },
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@gayflo/client": "*", "@gayflo/core": "*" }
+}

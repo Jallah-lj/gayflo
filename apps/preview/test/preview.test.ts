@@ -277,3 +277,58 @@ async function until(fn: () => boolean, ms = 8000) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+describe('home screen (a share link can be added to a phone)', () => {
+  const pngSize = (b: Buffer) => ({ sig: b.subarray(0, 8).toString('hex'), w: b.readUInt32BE(16), h: b.readUInt32BE(20), depth: b[24], type: b[25] });
+
+  it('serves a manifest that points only at this link, says nothing about the project, and is not cached', async () => {
+    const r = await get(`/s/${token}/manifest.webmanifest`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toContain('application/manifest+json');
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    const m = await r.json() as any;
+    expect(m).toMatchObject({ display: 'standalone', start_url: `/s/${token}`, scope: `/s/${token}`, id: `/s/${token}` });
+    for (const i of m.icons) expect(i.src.startsWith(`/s/${token}/icon/`)).toBe(true);
+    expect(JSON.stringify(m)).not.toMatch(/demo|Morning run|\.tsx/); // no project name, no file names
+  });
+
+  it('serves real, opaque PNG icons at the three sizes, and no other size', async () => {
+    for (const n of [180, 192, 512]) {
+      const r = await get(`/s/${token}/icon/${n}.png`);
+      expect(r.status, String(n)).toBe(200);
+      expect(r.headers.get('content-type')).toBe('image/png');
+      const b = Buffer.from(await r.arrayBuffer());
+      expect(pngSize(b)).toEqual({ sig: '89504e470d0a1a0a', w: n, h: n, depth: 8, type: 2 }); // 8-bit RGB: no alpha, so iOS shows no black corners
+    }
+    for (const n of ['16', '1000', '181', 'x']) expect((await get(`/s/${token}/icon/${n}.png`)).status, n).toBe(404);
+  });
+
+  it('the share page asks for home-screen full-screen mode, still without the token in the HTML', async () => {
+    const html = await (await get(`/s/${token}`)).text();
+    expect(html).toContain('apple-mobile-web-app-capable');
+    expect(html).toContain('mobile-web-app-capable');
+    expect(html).not.toContain(token);
+    expect(html).not.toContain('manifest.webmanifest'); // the shell script adds the link at runtime, from the address
+  });
+
+  it('is only for a valid link: unknown and revoked links give the same 404 for the manifest and icons as for the page', async () => {
+    const s2 = (await call('POST', `/v1/projects/${pid}/shares`, {})).json;
+    expect((await get(`/s/${s2.token}/manifest.webmanifest`)).status).toBe(200);
+    await call('DELETE', `/v1/projects/${pid}/shares/${s2.id}`);
+    await new Promise((r) => setTimeout(r, 5_200)); // the resolver may cache a verdict for a few seconds
+    const page = await (await get(`/s/${s2.token}`)).text();
+    for (const p of [`/s/${s2.token}/manifest.webmanifest`, `/s/${s2.token}/icon/192.png`, `/s/${'A'.repeat(22)}/manifest.webmanifest`, `/s/${'A'.repeat(22)}/icon/180.png`]) {
+      const r = await get(p);
+      expect(r.status, p).toBe(404);
+      expect(await r.text(), p).toBe(page);
+    }
+    expect((await get('/manifest.webmanifest')).status).toBe(404);
+    expect((await get('/icon/192.png')).status).toBe(404);
+  }, 20_000);
+
+  it("the author's own stage page has no manifest and no icons", async () => {
+    const st = (await call('POST', `/v1/projects/${pid}/stage`)).json.token as string;
+    expect((await get(`/s/${st}/manifest.webmanifest`)).status).toBe(404);
+    expect((await get(`/s/${st}/icon/180.png`)).status).toBe(404);
+  });
+});

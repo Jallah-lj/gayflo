@@ -1,0 +1,10 @@
+{
+  "name": "@gayflo/vscode",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Gayflo for VS Code: push on save, build results as Problems, logs, and the Gayflo MCP server for Copilot. The extension manifest is manifest.json; scripts/build-vsix.mts packages it.",
+  "exports": { ".": "./src/extension.ts" },
+  "dependencies": { "@gayflo/client": "*", "@gayflo/core": "*", "@gayflo/mcp": "*" },
+  "devDependencies": { "@types/vscode": "1.101.0" }
+}

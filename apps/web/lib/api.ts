@@ -31,6 +31,14 @@ export interface PublishInfo { rev: number; hash: string; vendorHash: string }
 export interface ProjectState { rev: number; status: string; diagnostics: Diagnostic[]; publish: PublishInfo | null }
 export interface ProjectRow { id: string; name: string; template: string; headRev: number; updatedAt: string; build: { status: string; rev: number }; activeShares: number }
 export interface ShareRow { id: string; createdAt: string; expiresAt: string | null; revokedAt: string | null; hasPassword: boolean; viewCount: number; status: 'active' | 'expired' | 'revoked' }
+export interface TokenRow {
+  id: string; name: string; prefix: string; scopes: string[]; allProjects: boolean; projects: { id: string; name: string }[];
+  expiresAt: string; createdAt: string; lastUsedAt: string | null; status: 'active' | 'expired' | 'revoked';
+}
+export interface ActivityRow {
+  id: string; at: string; kind: 'change' | 'event'; action: string; tokenId: string | null; tokenName: string | null; projectId: string | null; projectName: string | null;
+  summary: string; path: string | null; changeId: string | null; revertable: boolean; reverted: boolean;
+}
 export interface TemplateRow { id: string; title: string; blurb: string }
 
 const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/');
@@ -62,5 +70,18 @@ export const api = {
   shares: (id: string) => call<{ shares: ShareRow[] }>('GET', `/v1/projects/${id}/shares`).then((r) => r.shares),
   createShare: (id: string, o: { expiresInSeconds?: number | null; password?: string | null }) =>
     call<{ id: string; token: string }>('POST', `/v1/projects/${id}/shares`, o),
+  tokens: () => call<{ tokens: TokenRow[] }>('GET', '/v1/tokens').then((r) => r.tokens),
+  createToken: (b: { name: string; scopes: string[]; projectIds: string[]; allProjects: boolean; expiresInDays: number }) =>
+    call<{ secret: string; token: TokenRow }>('POST', '/v1/tokens', b),
+  revokeToken: (id: string) => call<void>('DELETE', `/v1/tokens/${id}`),
+  activity: (o: { projectId?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (o.projectId) q.set('projectId', o.projectId);
+    if (o.limit) q.set('limit', String(o.limit));
+    return call<{ activity: ActivityRow[] }>('GET', `/v1/activity${q.size ? `?${q}` : ''}`).then((r) => r.activity);
+  },
+  revertChange: (projectId: string, changeId: string) => call<{ ok: true }>('POST', `/v1/projects/${projectId}/changes/${changeId}/revert`),
+  logsStatus: (id: string) => call<{ collecting: boolean }>('GET', `/v1/projects/${id}/logs/status`),
+  uploadLogs: (id: string, events: unknown[]) => call<{ accepted: number; collecting: boolean }>('POST', `/v1/projects/${id}/logs`, { events }),
   revokeShare: (id: string, shareId: string) => call<void>('DELETE', `/v1/projects/${id}/shares/${shareId}`),
 };

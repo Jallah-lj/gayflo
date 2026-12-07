@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ZodError, type ZodType } from 'zod';
 import {
-  AppError, SESSION, TEMPLATES, createProjectBody, createShareBody, loginStartBody, loginVerifyBody, putFileBody, renameFileBody,
+  AppError, SESSION, TEMPLATES, TOKEN, createProjectBody, createShareBody, createTokenBody, loginStartBody, loginVerifyBody, putFileBody, renameFileBody,
   safeEqual, sha256, unauthorized, badRequest, type Actor,
 } from '@gayflo/core';
 import { openDb, type OpenedDb } from '@gayflo/db';
@@ -15,7 +15,8 @@ import { ProcessRuntime, type WorkerRuntime } from '@gayflo/worker';
 import { z } from 'zod';
 import { loadConfig, type Config } from './config.ts';
 import { Hub } from './hub.ts';
-import { AuthService, BuildService, ProjectService, ShareService, TicketService, type Deps } from './services.ts';
+import { AuthService, BuildService, ProjectService, ShareService, TicketService, audit, who, type Deps } from './services.ts';
+import { ActivityService, LogService, TokenService, type TokenActor } from './tokens.ts';
 import { parseCookies, serializeCookie } from './util.ts';
 
 export interface AppOptions {
@@ -74,6 +75,9 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
   const auth = new AuthService(deps);
   const projects = new ProjectService(deps, builds);
   const shares = new ShareService(deps, projects);
+  const tokens = new TokenService(deps);
+  const logs = new LogService(deps, projects);
+  const activity = new ActivityService(deps);
   const stats = { renderedMs: [] as number[] };
 
   const server = Fastify({ logger: false, trustProxy: cfg.trustProxy, bodyLimit: 3 * 1024 * 1024 });
@@ -84,6 +88,8 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Cache-Control', 'no-store');
     reply.header('Cross-Origin-Resource-Policy', 'same-site');
+    // The sign-in endpoints are for people. A request that arrives with an API token there is refused outright (T-34).
+    if (req.headers.authorization !== undefined && req.url.startsWith('/v1/auth/')) throw new AppError(403, 'token_not_allowed', 'API tokens cannot use the sign-in endpoints.');
     // T-10: a cookie-authenticated mutation must come from an allow-listed origin.
     if (UNSAFE.has(req.method) && req.url.startsWith('/v1/') && parseCookies(req.headers.cookie)[SESSION.cookieName]) {
       const origin = req.headers.origin;
@@ -94,6 +100,10 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
   });
 
   server.setErrorHandler((err: unknown, _req, reply) => {
+    if (err instanceof AppError) {
+      if (err.status === 429) reply.header('Retry-After', '60');
+      if (err.status === 401 && _req.headers.authorization !== undefined) reply.header('WWW-Authenticate', 'Bearer realm="gayflo"');
+    }
     if (err instanceof AppError) return reply.status(err.status).send({ error: { code: err.code, message: err.message } });
     if (err instanceof ZodError) return reply.status(400).send({ error: { code: 'invalid_request', message: err.message } });
     const e = err as { statusCode?: number; code?: string; message?: string };
@@ -109,10 +119,33 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
   async function session(req: FastifyRequest) {
     return auth.resolveSession(cookieOf(req));
   }
+  /**
+   * A person at a browser. Refuses a request that carries a bearer token: token-holders must never reach the
+   * person-only endpoints (token management, project create/delete, log upload, revert), whatever else the request has.
+   */
   async function actor(req: FastifyRequest): Promise<Actor & { kind: 'session'; email: string }> {
+    if (req.headers.authorization !== undefined) throw new AppError(403, 'token_not_allowed', 'API tokens cannot do this. It needs a signed-in session.');
     const s = await session(req);
     if (!s) throw unauthorized();
     return { kind: 'session', userId: s.userId, email: s.email };
+  }
+  /**
+   * A person OR an API token. If an Authorization header is present it is the ONLY credential considered: a bad token
+   * is a 401, never a quiet fallback to a cookie.
+   */
+  async function anyActor(req: FastifyRequest): Promise<Actor> {
+    const h = req.headers.authorization;
+    if (h === undefined) return actor(req);
+    const m = /^Bearer (\S+)$/.exec(h);
+    const t = m ? await tokens.resolve(m[1]!) : null;
+    if (!t) throw new AppError(401, 'invalid_token', 'This token is not valid. It may have expired or been revoked.');
+    await tokens.rate(t, req.method, req.ip);
+    return t;
+  }
+  async function tokenOnly(req: FastifyRequest): Promise<TokenActor> {
+    const a = await anyActor(req);
+    if (a.kind !== 'token') throw new AppError(400, 'token_required', 'This endpoint answers for API tokens. Send the token in an Authorization: Bearer header.');
+    return a;
   }
   const requireInternal = async (req: FastifyRequest) => {
     const given = String(req.headers['x-internal-secret'] ?? '');
@@ -147,7 +180,7 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
   });
 
   // --- projects
-  server.get('/v1/projects', async (req) => ({ projects: await projects.list((await actor(req)).userId) }));
+  server.get('/v1/projects', async (req) => ({ projects: await projects.listFor(await anyActor(req)) }));
   server.post('/v1/projects', async (req, reply) => {
     const a = await actor(req);
     const b = parse(createProjectBody, req.body);
@@ -155,7 +188,7 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
     return { project: await projects.create(a.userId, b.name, b.template, req.ip) };
   });
   server.get<{ Params: { id: string } }>('/v1/projects/:id', async (req) => {
-    const a = await actor(req);
+    const a = await anyActor(req);
     const p = await projects.load(a, req.params.id, 'project.read');
     return { project: projects.view(p), state: await builds.getState(p.id) };
   });
@@ -165,30 +198,32 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
   });
 
   // --- files
-  server.get<{ Params: { id: string } }>('/v1/projects/:id/files', async (req) => ({ files: await projects.listFiles(await actor(req), req.params.id) }));
+  server.get<{ Params: { id: string } }>('/v1/projects/:id/files', async (req) => ({ files: await projects.listFiles(await anyActor(req), req.params.id) }));
   server.get<{ Params: { id: string; '*': string } }>('/v1/projects/:id/files/*', async (req) =>
-    projects.readFile(await actor(req), req.params.id, req.params['*']),
+    projects.readFile(await anyActor(req), req.params.id, req.params['*']),
   );
   server.put<{ Params: { id: string; '*': string } }>('/v1/projects/:id/files/*', async (req) => {
     const b = parse(putFileBody, req.body);
-    return projects.writeFile(await actor(req), req.params.id, req.params['*'], b.content, req.ip);
+    return projects.writeFile(await anyActor(req), req.params.id, req.params['*'], b.content, req.ip);
   });
   server.delete<{ Params: { id: string; '*': string } }>('/v1/projects/:id/files/*', async (req) =>
-    projects.deleteFile(await actor(req), req.params.id, req.params['*'], req.ip),
+    projects.deleteFile(await anyActor(req), req.params.id, req.params['*'], req.ip),
   );
   server.post<{ Params: { id: string } }>('/v1/projects/:id/rename', async (req) => {
     const b = parse(z.object({ from: z.string() }).and(renameFileBody), req.body);
-    return projects.renameFile(await actor(req), req.params.id, b.from, b.to, req.ip);
+    return projects.renameFile(await anyActor(req), req.params.id, b.from, b.to, req.ip);
   });
 
   // --- builds, stage, WS ticket
   server.post<{ Params: { id: string } }>('/v1/projects/:id/builds', async (req, reply) => {
-    const p = await projects.load(await actor(req), req.params.id, 'build.trigger');
+    const a = await anyActor(req);
+    const p = await projects.load(a, req.params.id, 'build.trigger');
     builds.schedule(p.id);
+    if (a.kind === 'token') await audit(deps.db, { userId: p.ownerId, actorKind: 'token', action: 'build.trigger', projectId: p.id, meta: who(a), ip: req.ip });
     return reply.status(202).send({ ok: true });
   });
   server.get<{ Params: { id: string } }>('/v1/projects/:id/state', async (req) => {
-    const p = await projects.load(await actor(req), req.params.id, 'build.read');
+    const p = await projects.load(await anyActor(req), req.params.id, 'build.read');
     return builds.getState(p.id);
   });
   server.post<{ Params: { id: string } }>('/v1/projects/:id/stage', async (req) => shares.createStage(await actor(req), req.params.id));
@@ -199,16 +234,77 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
   });
 
   // --- share links
-  server.get<{ Params: { id: string } }>('/v1/projects/:id/shares', async (req) => ({ shares: await shares.list(await actor(req), req.params.id) }));
+  server.get<{ Params: { id: string } }>('/v1/projects/:id/shares', async (req) => ({ shares: await shares.list(await anyActor(req), req.params.id) }));
   server.post<{ Params: { id: string } }>('/v1/projects/:id/shares', async (req, reply) => {
     const b = parse(createShareBody, req.body);
+    const a = await anyActor(req);
+    if (a.kind === 'token') {
+      // A token may share only briefly and never with a password: passwords are a person's decision (G3).
+      if (b.password) throw new AppError(403, 'token_not_allowed', 'API tokens cannot set a share password.');
+      b.expiresInSeconds = Math.min(b.expiresInSeconds ?? TOKEN.shareDefaultSeconds, TOKEN.shareMaxSeconds);
+    }
     reply.status(201);
-    return shares.create(await actor(req), req.params.id, b, req.ip);
+    const r = await shares.create(a, req.params.id, b, req.ip);
+    return { ...r, url: `${cfg.publicPreviewOrigin}/s/${r.token}` };
   });
   server.delete<{ Params: { id: string; shareId: string } }>('/v1/projects/:id/shares/:shareId', async (req, reply) => {
-    await shares.revoke(await actor(req), req.params.id, req.params.shareId, req.ip);
+    await shares.revoke(await anyActor(req), req.params.id, req.params.shareId, req.ip);
     return reply.status(204).send();
   });
+
+  // --- links an agent or the CLI can hand to a person
+  server.get<{ Params: { id: string } }>('/v1/projects/:id/links', async (req) => {
+    const p = await projects.load(await anyActor(req), req.params.id, 'project.read');
+    return { editorUrl: `${cfg.publicWebOrigin}/projects/${p.id}`, previewOrigin: cfg.publicPreviewOrigin };
+  });
+
+  // --- API tokens (a person manages them; a token can only look at itself or switch itself off)
+  server.get('/v1/tokens', async (req) => ({ tokens: await tokens.list((await actor(req)).userId) }));
+  server.post('/v1/tokens', async (req, reply) => {
+    const a = await actor(req);
+    const b = parse(createTokenBody, req.body);
+    reply.status(201);
+    const r = await tokens.create(a.userId, b, req.ip);
+    return { secret: r.secret, token: r.token };
+  });
+  server.delete<{ Params: { id: string } }>('/v1/tokens/:id', async (req, reply) => {
+    await tokens.revoke((await actor(req)).userId, req.params.id, req.ip);
+    return reply.status(204).send();
+  });
+  server.get('/v1/token', async (req) => tokens.introspect(await tokenOnly(req)));
+  server.delete('/v1/token', async (req, reply) => {
+    await tokens.selfRevoke(await tokenOnly(req), req.ip);
+    return reply.status(204).send();
+  });
+  server.get('/v1/activity', async (req) => {
+    const a = await actor(req);
+    const q = parse(z.object({ projectId: z.string().regex(/^[0-9a-f-]{36}$/).optional(), limit: z.coerce.number().int().min(1).max(200).optional() }), req.query);
+    return { activity: await activity.list(a.userId, q) };
+  });
+  server.post<{ Params: { id: string; changeId: string } }>('/v1/projects/:id/changes/:changeId/revert', async (req) =>
+    projects.revertChange(await actor(req), req.params.id, req.params.changeId, req.ip),
+  );
+
+  // --- logs: the workbench uploads (person), tokens with logs:read and people read
+  server.get<{ Params: { id: string } }>('/v1/projects/:id/logs/status', async (req) => logs.status(await actor(req), req.params.id));
+  server.post<{ Params: { id: string } }>('/v1/projects/:id/logs', async (req) => {
+    const b = parse(z.object({ events: z.array(z.unknown()).max(200) }), req.body);
+    return logs.ingest(await actor(req), req.params.id, b.events);
+  });
+  server.get<{ Params: { id: string } }>('/v1/projects/:id/logs', async (req) => {
+    const a = await anyActor(req);
+    const q = parse(
+      z.object({
+        kind: z.enum(['console', 'network']).optional(),
+        after: z.coerce.number().int().min(0).optional(),
+        tail: z.coerce.number().int().min(1).max(500).optional(),
+        limit: z.coerce.number().int().min(1).max(500).optional(),
+      }),
+      req.query,
+    );
+    return logs.read(a, req.params.id, q);
+  });
+  server.delete<{ Params: { id: string } }>('/v1/projects/:id/logs', async (req) => logs.clear(await actor(req), req.params.id));
 
   // --- internal (preview server only)
   server.post('/internal/share/resolve', { preHandler: requireInternal }, async (req) => {
