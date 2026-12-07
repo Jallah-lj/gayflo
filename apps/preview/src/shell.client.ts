@@ -30,10 +30,12 @@ const isStage = kind === 'stage';
 const parents = (document.body.dataset.parents ?? '').split(' ').filter(Boolean);
 let workbench: string | null = null; // set only after a verified handshake
 let env: PreviewEnv = DEFAULT_ENV;
+let gen = 0; // app-frame loads so far
 
 const toWorkbench = (m: ToWorkbench) => {
   // exact target origin: if the parent navigated elsewhere the browser drops the message
-  if (workbench) try { parent.postMessage(m, workbench); } catch { /* ignore */ }
+  // a detached iframe's `parent` is itself: nothing to tell
+  if (workbench && parent !== window) try { parent.postMessage(m, workbench); } catch { /* ignore */ }
 };
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -75,7 +77,7 @@ function doc(vendorCode: string, appCode: string) {
 <style>html,body{height:100%;margin:0}body{overscroll-behavior:none}#root{display:flex;height:100%;flex-direction:column}</style>
 </head><body><div id="root"></div>
 <script>${PRELUDE}</script>
-<script>${esc(vendorCode)}</script>
+${device}<script>${esc(vendorCode)}</script>
 <script>try{${esc(appCode)}}catch(e){parent.postMessage({gf:1,type:'error',message:String(e&&e.message||e)},'*')}</script>
 <script>window.__gfStart()</script>
 </body></html>`;
@@ -104,6 +106,7 @@ async function load(pub: Publish, t0: number) {
 }
 
 function mount(html: string, pub: Publish, t0: number) {
+  const myGen = ++gen;
   const frame = document.createElement('iframe');
   // scripts only: opaque origin, so no access to this origin's storage, the token, or cookies
   frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals');
@@ -137,7 +140,7 @@ function mount(html: string, pub: Publish, t0: number) {
     if (isStage && d.type === 'events') {
       const events = sanitizeEvents(d.events);
       const dropped = typeof d.dropped === 'number' && Number.isFinite(d.dropped) ? Math.max(0, Math.min(1e9, Math.round(d.dropped))) : 0;
-      if (events.length || dropped) toWorkbench({ gfw: 1, type: 'events', events, dropped });
+      if (events.length || dropped) toWorkbench({ gfw: 1, type: 'events', events, dropped, gen: myGen });
     }
     if (d.type === 'rendered') show();
     if (d.type === 'error') {

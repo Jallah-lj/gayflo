@@ -28,7 +28,7 @@ const config: NextConfig = {
   devIndicators: false,
   experimental: { agentUpgrade: false },
   poweredByHeader: false,
-  transpilePackages: ['@gayflo/core'],
+  transpilePackages: ['@gayflo/core', '@gayflo/devices'],
   allowedDevOrigins: ['*.e2b.app', '127.0.0.1', 'localhost'],
   turbopack: { root: fileURLToPath(new URL('../..', import.meta.url)) },
   async rewrites() {

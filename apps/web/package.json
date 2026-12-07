@@ -2,7 +2,11 @@
   "name": "@gayflo/web",
   "version": "0.1.0",
   "private": true,
-  "scripts": { "dev": "next dev", "build": "next build", "start": "next start" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
   "dependencies": {
     "@codemirror/commands": "^6.8.0",
     "@codemirror/lang-javascript": "^6.2.0",
@@ -14,6 +18,7 @@
     "@fontsource/ibm-plex-sans": "5.3.1",
     "@fontsource/instrument-serif": "5.3.1",
     "@gayflo/core": "*",
+    "@gayflo/devices": "*",
     "@lezer/highlight": "^1.2.0",
     "next": "16.5.0",
     "qrcode.react": "4.2.0",

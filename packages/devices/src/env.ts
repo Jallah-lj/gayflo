@@ -41,7 +41,8 @@ export type ToShell = { gfw: 1; type: 'hello' } | { gfw: 1; type: 'env'; env: Pr
 /** Shell -> workbench. Only ever sent to an origin that completed the handshake. */
 export type ToWorkbench =
   | { gfw: 1; type: 'ready' }
-  | { gfw: 1; type: 'events'; events: LogEvent[]; dropped: number }
+  /** `gen` counts app-frame loads, because request ids restart at 1 in every new frame. */
+  | { gfw: 1; type: 'events'; events: LogEvent[]; dropped: number; gen: number }
   | { gfw: 1; type: 'rendered' };
 
 /* ------------------------------------------------------------------ captured events */

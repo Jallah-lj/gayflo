@@ -7,7 +7,9 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import { DEVICES, resolveEnvironment } from '@gayflo/devices';
 
 const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 /** WCAG 2.1 A/AA automated checks. Catches roughly a third of issues; it does not replace a manual keyboard and screen-reader pass. */
@@ -27,6 +29,7 @@ const shots = join(process.cwd(), 'e2e/out');
 mkdirSync(shots, { recursive: true });
 
 const a11y: string[] = [];
+const trace: string[] = []; // every console line and page error, printed when a step fails
 const results: { name: string; ok: boolean; note?: string }[] = [];
 async function step(name: string, fn: () => Promise<string | void>) {
   const t = Date.now();
@@ -37,6 +40,11 @@ async function step(name: string, fn: () => Promise<string | void>) {
   } catch (e) {
     results.push({ name, ok: false, note: (e as Error).message.split('\n')[0] });
     await current?.screenshot({ path: `${shots}/FAIL.png` }).catch(() => {});
+    for (const f of current?.frames() ?? []) {
+      const info = await f.evaluate(() => `${location.protocol}//${location.host} kind=${document.body?.dataset?.kind} parents=${document.body?.dataset?.parents} env=${typeof (window as any).__GF_ENV__} dpr=${window.devicePixelRatio} insets=${JSON.stringify((window as any).__GF_ENV__?.get?.().insets)}`).catch((e) => `eval failed ${String(e).slice(0, 60)}`);
+      console.log(`  frame: ${info}`);
+    }
+    console.log(`  recent browser output:\n    ${trace.slice(-12).join('\n    ')}`);
     console.log(`  FAIL  ${name}\n        ${(e as Error).message.split('\n').slice(0, 4).join('\n        ')}`);
     throw e;
   }
@@ -71,9 +79,13 @@ const errors: string[] = [];
 // During the hostile-app probe the browser logs the CORS blocks that PROVE the sandbox works; ignore only those, only then.
 let probing = false;
 function watch(page: Page, label: string) {
-  page.on('pageerror', (e) => errors.push(`${label} pageerror: ${e.message}`));
+  page.on('pageerror', (e) => trace.push(`${label} pageerror: ${e.message}`));
+  page.on('console', (m) => trace.push(`${label} ${m.type()}: ${m.text().slice(0, 200)}`));
+  page.on('pageerror', (e) => { if (!/probe:/.test(e.message)) errors.push(`${label} pageerror: ${e.message}`); });
   page.on('console', (m) => {
-    if (probing && /from origin 'null' has been blocked by CORS|net::ERR_FAILED/.test(m.text())) return;
+    if (/^probe:|probe: /.test(m.text())) return; // output of the capture test apps
+
+    if (probing && /from origin 'null' has been blocked by CORS|net::ERR_FAILED|net::ERR_CONNECTION_REFUSED|Refused to frame|frame-ancestors/.test(m.text())) return;
     if (m.type() === 'error' && !/favicon|Failed to load resource.*(404|401|403|410)/.test(m.text())) errors.push(`${label} console: ${m.text()}`);
   });
 }
@@ -216,6 +228,273 @@ async function main() {
     await app().getByText('Morning run').waitFor({ timeout: 10000 });
     probing = false;
     return text.replace('probe-done ', '');
+  });
+
+  /* ---------------------------------------------------------------- Phase 2: device simulation */
+  const editorSet = async (code: string) => {
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText(code);
+  };
+  const rx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const PROBE_ENV = [
+    "import React from 'react';",
+    "import { Text, useColorScheme, useWindowDimensions, Platform } from 'react-native';",
+    "import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';",
+    'const LOADED = Date.now();',
+    'function Probe() {',
+    '  const i = useSafeAreaInsets();',
+    '  const s = useColorScheme();',
+    '  const d = useWindowDimensions();',
+    "  return <Text>{'inset ' + i.top + '/' + i.right + '/' + i.bottom + '/' + i.left + ' scheme ' + s + ' window ' + d.width + 'x' + d.height + ' dpr ' + window.devicePixelRatio + ' scale ' + d.scale + ' os ' + Platform.OS + ' loaded ' + LOADED}</Text>;",
+    '}',
+    'export default function App() {',
+    '  return <SafeAreaProvider><SafeAreaView style={{ flex: 1 }}><Probe /></SafeAreaView></SafeAreaProvider>;',
+    '}',
+  ].join('\n');
+  const probeText = async () => (await app().getByText(/^inset /).textContent({ timeout: 8000 })) ?? '';
+  const want = (r: ReturnType<typeof resolveEnvironment>) => {
+    const i = r.env.insets;
+    return `inset ${i.top}/${i.right}/${i.bottom}/${i.left} scheme ${r.env.colorScheme} window ${r.width}x${r.height} dpr ${r.env.scale} scale ${r.env.scale} os web`;
+  };
+  const waitProbe = async (r: ReturnType<typeof resolveEnvironment>) => {
+    const re = new RegExp(`^${rx(want(r))} loaded \\d+$`);
+    await app().getByText(re).waitFor({ timeout: 8000 });
+  };
+  const frameBox = () => page.locator('iframe[title="App preview"]').evaluate((el) => [(el as HTMLIFrameElement).style.width, (el as HTMLIFrameElement).style.height]);
+  let loadedAt = '';
+
+  await step('device probe app: default device (iPhone 17) reports its size, insets, ratio and scheme', async () => {
+    await editorSet(PROBE_ENV);
+    const r = resolveEnvironment(DEVICES.find((d) => d.id === 'iphone-17')!, 'portrait', 'light');
+    await waitProbe(r);
+    loadedAt = /loaded (\d+)$/.exec(await probeText())![1]!;
+    await page.screenshot({ path: `${shots}/10-device-iphone17.png` });
+    return (await probeText()).replace(/ loaded \d+$/, '');
+  });
+
+  await step(`every catalogue device, both orientations: the app measures the catalogue's size, insets and ratio (${DEVICES.length * 2} checks, no reload)`, async () => {
+    let n = 0;
+    for (const dev of DEVICES) {
+      await page.getByLabel('Device', { exact: true }).selectOption(dev.id);
+      for (const o of ['portrait', 'landscape'] as const) {
+        const cur = await page.getByTestId('device-frame').getAttribute('data-orientation');
+        if (cur !== o) await page.getByRole('button', { name: o === 'landscape' ? 'Rotate to landscape' : 'Rotate to portrait' }).click();
+        const r = resolveEnvironment(dev, o, 'light');
+        await waitProbe(r);
+        const [w, h] = await frameBox();
+        if (w !== `${r.width}px` || h !== `${r.height}px`) throw new Error(`${dev.id} ${o}: frame is ${w}x${h}, catalogue says ${r.width}x${r.height}`);
+        const readout = await page.getByTestId('device-readout').textContent();
+        if (!readout?.includes(`${r.width} × ${r.height}`)) throw new Error(`readout: ${readout}`);
+        n++;
+      }
+      if (dev.id === 'pixel-11') await page.screenshot({ path: `${shots}/10-device-pixel11-landscape.png` });
+    }
+    // back to portrait; the app was never reloaded
+    await page.getByRole('button', { name: 'Rotate to portrait' }).click();
+    const after = /loaded (\d+)$/.exec(await probeText())![1]!;
+    if (after !== loadedAt) throw new Error('the app reloaded when the device changed; the environment must update live');
+    return `${n} device/orientation combinations matched`;
+  });
+
+  await step('dark mode switches live (no reload) and the app follows it', async () => {
+    await page.getByLabel('Device', { exact: true }).selectOption('pixel-11-pro');
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await waitProbe(resolveEnvironment(DEVICES.find((d) => d.id === 'pixel-11-pro')!, 'portrait', 'dark'));
+    await page.screenshot({ path: `${shots}/10-device-pixel11pro-dark.png` });
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    await waitProbe(resolveEnvironment(DEVICES.find((d) => d.id === 'pixel-11-pro')!, 'portrait', 'light'));
+    const after = /loaded (\d+)$/.exec(await probeText())![1]!;
+    if (after !== loadedAt) throw new Error('scheme change reloaded the app');
+  });
+
+  await step('the selection survives a page reload (remembered per browser) and a new build', async () => {
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await page.reload();
+    await page.locator('.cm-content').waitFor();
+    const sel = await page.getByLabel('Device', { exact: true }).inputValue();
+    if (sel !== 'pixel-11-pro') throw new Error(`device after reload: ${sel}`);
+    await waitProbe(resolveEnvironment(DEVICES.find((d) => d.id === 'pixel-11-pro')!, 'portrait', 'dark'));
+    a11y.push(await axe(page, 'workbench with device frame (dark device)'));
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    await page.getByLabel('Device', { exact: true }).selectOption('iphone-17');
+  });
+
+  // ---- console and network capture
+  const srv = createServer((req, res) => {
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Expose-Headers': 'x-api-key', 'Access-Control-Allow-Methods': '*' };
+    if (req.method === 'OPTIONS') { res.writeHead(204, cors); return void res.end(); }
+    if (req.url === '/ok') { res.writeHead(200, { ...cors, 'Content-Type': 'application/json', 'X-Api-Key': 'SECRET-RESP-555' }); return void res.end('{"ok":true,"items":[1,2,3]}'); }
+    if (req.url === '/frame') { res.writeHead(200, { 'Content-Type': 'text/html' }); return void res.end(`<iframe id=f src="${shareUrl}" width=300 height=300></iframe>`); }
+    res.writeHead(404, { ...cors, 'Content-Type': 'application/json' });
+    res.end('{"error":"nope"}');
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const logPort = (srv.address() as { port: number }).port;
+  // a port that is valid but closed (Chromium blocks low "unsafe" ports before even trying to connect)
+  const closedPort = await new Promise<number>((res) => { const t = createServer(); t.listen(0, '127.0.0.1', () => { const p = (t.address() as { port: number }).port; t.close(() => res(p)); }); });
+
+  await step('console and network capture: levels, formatting, redaction, failures; filter, clear, export', async () => {
+    probing = true; // Chromium logs its own "failed to load resource" line for the refused request
+    const P = `http://127.0.0.1:${logPort}`;
+    await editorSet([
+      "import React, { useEffect } from 'react';",
+      "import { Text } from 'react-native';",
+      'export default function App() {',
+      '  useEffect(() => {',
+      "    console.log('probe: hello', { n: 1, list: [1, 2, 3] });",
+      "    console.warn('probe: careful %s', 'now');",
+      "    console.error(new Error('probe: boom'));",
+      `    fetch('${P}/ok', { method: 'POST', headers: { Authorization: 'Bearer SECRET-TOKEN-123', 'X-Trace': 'abc', 'Content-Type': 'application/json' }, body: JSON.stringify({ hi: 1 }) }).then((r) => r.json()).then((j) => console.log('probe: fetched', j));`,
+      `    fetch('${P}/missing').then((r) => console.log('probe: status', r.status));`,
+      `    fetch('http://127.0.0.1:${closedPort}/closed').catch(() => console.log('probe: network failed'));`,
+      `    const x = new XMLHttpRequest(); x.open('GET', '${P}/ok'); x.setRequestHeader('X-Api-Key', 'SECRET-KEY-777'); x.onload = () => console.log('probe: xhr', x.status); x.send();`,
+      "    setTimeout(() => { Promise.reject(new Error('probe: unhandled')); }, 50);",
+      '  }, []);',
+      "  return <Text>logger</Text>;",
+      '}',
+    ].join('\n'));
+    await app().getByText('logger').waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: 'Show logs' }).click();
+    const panel = page.getByTestId('log-panel');
+    await panel.getByText('probe: xhr 200').waitFor({ timeout: 10000 });
+    await panel.getByText('probe: status 404').waitFor();
+    await panel.getByText('probe: network failed').waitFor();
+    await panel.getByText('probe: careful now').waitFor(); // %s formatting
+    await panel.getByText(/probe: hello \{n: 1, list: \[1, 2, 3\]\}/).waitFor(); // objects are readable
+    await panel.getByText(/probe: fetched \{ok: true/).waitFor();
+    if ((await panel.locator('[data-level=warn]').count()) < 1 || (await panel.locator('[data-level=error]').count()) < 2) throw new Error('levels not captured');
+    await panel.getByText(/Unhandled promise rejection: probe: unhandled/).waitFor();
+    await panel.getByText(/Network 4\b/).waitFor();
+    await panel.getByText(/2 failed/).waitFor(); // 404 and the refused connection
+    await page.screenshot({ path: `${shots}/11-console.png` });
+
+    await panel.getByRole('tab', { name: 'Network' }).click();
+    await panel.getByRole('button', { name: /POST .*\/ok/ }).click();
+    const detail = panel.getByTestId('net-detail');
+    await detail.getByText('[redacted]').first().waitFor();
+    await detail.getByText('x-trace').waitFor();
+    if ((await detail.textContent())!.includes('SECRET-')) throw new Error('credential value visible in the network detail');
+    await panel.getByText('ERR', { exact: true }).waitFor();
+    await page.screenshot({ path: `${shots}/12-network.png` });
+
+    // filter, then clear
+    await panel.getByRole('tab', { name: 'Console' }).click();
+    await panel.getByLabel('Filter').fill('xhr');
+    if ((await panel.getByText(/probe: hello/).count()) !== 0) throw new Error('filter did not hide rows');
+    await panel.getByLabel('Filter').fill('');
+
+    // export: everything the buffer holds, credentials redacted
+    const [dl] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Export JSON' }).click()]);
+    const body = readFileSync((await dl.path())!, 'utf8');
+    if (body.includes('SECRET-')) throw new Error('export contains a credential value');
+    const exp = JSON.parse(body);
+    const net = exp.network as { method: string; url: string; reqHeaders: [string, string][]; resHeaders: [string, string][]; status: number | null; error: string | null; resBody: string | null }[];
+    const post = net.find((n) => n.method === 'POST' && n.url.endsWith('/ok'));
+    if (!post) throw new Error('export has no POST /ok');
+    const has = (h: [string, string][], k: string, v: string) => h.some(([a, b]) => a === k && b === v);
+    if (!has(post.reqHeaders, 'authorization', '[redacted]') || !has(post.reqHeaders, 'x-trace', 'abc') || !has(post.resHeaders, 'x-api-key', '[redacted]')) throw new Error(`headers: ${JSON.stringify(post.reqHeaders)} ${JSON.stringify(post.resHeaders)}`);
+    if (!post.resBody?.includes('"ok":true')) throw new Error('response body preview missing');
+    if (!net.some((n) => n.url.endsWith('/missing') && n.status === 404) || !net.some((n) => n.error)) throw new Error('404 or failure missing from export');
+    if (exp.device.id !== 'iphone-17' || exp.device.width !== 402) throw new Error('export lacks device context');
+
+    await panel.getByRole('button', { name: 'Clear' }).click();
+    await panel.getByText(/Console 0 · Network 0/).waitFor();
+    probing = false;
+    return `${exp.console.length} console rows, ${net.length} requests exported; no credential values in the file`;
+  });
+
+  await step('a foreign site cannot frame the preview (so it cannot reach the workbench handshake)', async () => {
+    // needs a share link to try: create one, open a page on ANOTHER origin that frames it
+    await page.getByRole('button', { name: 'Share' }).click();
+    await page.getByRole('button', { name: 'Create link' }).click();
+    const input = page.getByLabel('Share link');
+    await input.waitFor();
+    shareUrl = await input.inputValue();
+    await page.getByRole('button', { name: 'Close' }).click();
+    const foreign = await ctx.newPage();
+    probing = true;
+    await foreign.goto(`http://127.0.0.1:${logPort}/frame`);
+    await foreign.waitForTimeout(1500);
+    const framed = foreign.frames().filter((f) => f !== foreign.mainFrame());
+    const urls = framed.map((f) => f.url());
+    await foreign.close();
+    probing = false;
+    // the browser must have refused (frame-ancestors): the child frame ends on an error page, never on the share URL
+    if (urls.some((u) => u.startsWith(shareUrl.slice(0, 24)))) throw new Error(`a foreign origin framed the share link: ${urls.join(' ')}`);
+    if (!urls.some((u) => u.startsWith('chrome-error'))) throw new Error(`expected the frame to be blocked, frames were: ${urls.join(' ') || 'none'}`);
+  });
+
+  // ---- load: the UI must stay responsive while the app floods the log
+  const flood = async (rate: number, label: string) => {
+    await page.getByTestId('log-panel').getByRole('button', { name: 'Clear' }).click();
+    await editorSet([
+      "import React, { useEffect } from 'react';",
+      "import { Text } from 'react-native';",
+      'export default function App() {',
+      '  useEffect(() => {',
+      '    let n = 0; const start = Date.now();',
+      // time-based: log however many events are owed so far, so the rate holds even when timer ticks run late
+      `    const id = setInterval(() => { const want = Math.floor(((Date.now() - start) * ${rate}) / 1000); while (n < want) console.log('probe: flood ' + (n++)); }, 10);`,
+      "    setTimeout(() => { clearInterval(id); console.log('probe: flood done ' + n); }, 3000);",
+      '  }, []);',
+      "  return <Text>flooding</Text>;",
+      '}',
+    ].join('\n'));
+    await app().getByText('flooding').waitFor({ timeout: 10000 });
+    await page.evaluate(() => {
+      const w = window as unknown as { __late: number[]; __t: number };
+      w.__late = [];
+      let last = performance.now();
+      w.__t = window.setInterval(() => { const n = performance.now(); w.__late.push(Math.max(0, n - last - 20)); last = n; }, 20);
+    });
+    // fixed window: above the rate cap the app's own closing line can legitimately be dropped, so don't wait for it
+    await page.waitForTimeout(3800);
+    const late = await page.evaluate(() => { const w = window as unknown as { __late: number[]; __t: number }; clearInterval(w.__t); return w.__late; });
+    const s = [...late].sort((a, b) => a - b);
+    const p95 = s[Math.floor(s.length * 0.95)] ?? 0;
+    const max = s[s.length - 1] ?? 0;
+    const summary = (await page.getByTestId('log-summary').textContent()) ?? '';
+    const doneRow = page.getByTestId('log-panel').getByText(/probe: flood done/).first();
+    const produced = (await doneRow.count()) ? Number(/probe: flood done (\d+)/.exec((await doneRow.textContent()) ?? '')?.[1]) : NaN;
+    return { p95: Math.round(p95), max: Math.round(max), summary, label, produced };
+  };
+
+  let baseline = { p95: 0, max: 0 };
+  await step('idle baseline: main-thread timer lateness with the log panel open and no flood', async () => {
+    await page.getByTestId('log-panel').getByRole('button', { name: 'Clear' }).click();
+    await page.evaluate(() => { const w = window as unknown as { __late: number[]; __t: number }; w.__late = []; let last = performance.now(); w.__t = window.setInterval(() => { const n = performance.now(); w.__late.push(Math.max(0, n - last - 20)); last = n; }, 20); });
+    await page.waitForTimeout(3000);
+    const late = await page.evaluate(() => { const w = window as unknown as { __late: number[]; __t: number }; clearInterval(w.__t); return w.__late; });
+    const s = [...late].sort((a, b) => a - b);
+    baseline = { p95: Math.round(s[Math.floor(s.length * 0.95)] ?? 0), max: Math.round(s[s.length - 1] ?? 0) };
+    return `p95 ${baseline.p95} ms, max ${baseline.max} ms late (20 ms timer)`;
+  });
+
+  await step('1,000 console events/s for 3 s: UI stays responsive, every event is counted, nothing is dropped at the source', async () => {
+    const r = await flood(1000, '1k/s');
+    await page.screenshot({ path: `${shots}/13-flood-1k.png` });
+    const total = Number(/Console (\d+)/.exec(r.summary)?.[1]);
+    if (!(r.produced >= 2700)) throw new Error(`the test app only produced ${r.produced} events in 3 s (${Math.round(r.produced / 3)}/s); cannot claim a 1,000/s test`);
+    // +1 for the done line, +1 for react-native-web's own "Running application" log: every produced event must be counted
+    if (total < r.produced + 1 || total > r.produced + 4) throw new Error(`${r.produced} events produced but ${total} counted: ${r.summary}`);
+    if (/rate cap/.test(r.summary)) throw new Error(`1k/s should not hit the rate cap: ${r.summary}`);
+    if (!/older discarded/.test(r.summary)) throw new Error(`ring buffer should have discarded the oldest rows: ${r.summary}`);
+    if (r.max > Math.max(500, baseline.max * 5 + 250)) throw new Error(`UI froze: max timer lateness ${r.max} ms (p95 ${r.p95} ms, baseline max ${baseline.max} ms)`);
+    return `app produced ${r.produced} (${Math.round(r.produced / 3)}/s), console ${total} counted; timer lateness p95 ${r.p95} ms, max ${r.max} ms (idle: p95 ${baseline.p95}, max ${baseline.max}); ${r.summary.match(/(\d+) older discarded/)?.[0]}`;
+  });
+
+  await step('5,000 console events/s (above the 2,000/s cap): rate cap engages, is reported, UI stays responsive', async () => {
+    const r = await flood(5000, '5k/s');
+    if (!/dropped at the rate cap/.test(r.summary)) throw new Error(`cap not reported: ${r.summary}`);
+    if (r.max > Math.max(500, baseline.max * 5 + 250)) throw new Error(`UI froze: max timer lateness ${r.max} ms (p95 ${r.p95} ms)`);
+    return `timer lateness p95 ${r.p95} ms, max ${r.max} ms; ${r.summary.match(/(\d+) dropped at the rate cap/)?.[0]}`;
+  });
+
+  await step('restore the sample app; share and the rest of the flow continue to work', async () => {
+    await editorSet(original);
+    await app().getByText('Morning run').waitFor({ timeout: 10000 });
+    srv.close();
   });
 
   await step('share: create a link with a QR code', async () => {

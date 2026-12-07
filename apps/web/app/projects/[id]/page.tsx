@@ -9,7 +9,11 @@ import { CodeEditor } from '@/components/CodeEditor';
 import { FileTree } from '@/components/FileTree';
 import { SharePanel } from '@/components/SharePanel';
 import { Splitter } from '@/components/Splitter';
+import { LogPanel } from '@/components/LogPanel';
 import { Stage } from '@/components/Stage';
+import { deviceById, resolveEnvironment } from '@gayflo/devices';
+import { useBridge } from '@/lib/useBridge';
+import { useSim } from '@/lib/sim';
 import { Button, ProofMark, Wordmark } from '@/components/ui';
 
 const SAVE_DELAY_MS = EDITOR.saveDebounceMs;
@@ -33,6 +37,25 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const cache = useRef(new Map<string, string>());
   const { state, connection } = useLive(id);
+  const [sim, setSim] = useSim();
+  const resolved = useMemo(() => resolveEnvironment(deviceById(sim.deviceId)!, sim.orientation, sim.scheme), [sim]);
+  const bridge = useBridge(resolved.env);
+
+  function exportLogs() {
+    const data = bridge.exportData();
+    const body = JSON.stringify({
+      exportedAt: new Date().toISOString(), project: name,
+      device: { id: resolved.device.id, name: resolved.device.name, orientation: sim.orientation, colorScheme: sim.scheme, width: resolved.width, height: resolved.height },
+      note: 'dropped = events the app produced faster than the rate cap allows; evicted = oldest rows pushed out of a full buffer. Credential headers (authorization, cookie, set-cookie, x-api-key) are redacted. Request and response bodies are cut at 2 KB.',
+      ...data,
+    }, null, 2);
+    const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${name || 'app'}-logs.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   // initial load
   useEffect(() => {
@@ -191,12 +214,13 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
             )}
           </div>
 
+          <LogPanel snap={bridge.snap} ready={bridge.ready} onClear={bridge.clear} onExport={exportLogs} />
           <BuildLine status={state?.status ?? 'none'} rev={state?.rev ?? 0} diagnostics={diagnostics} published={state?.publish?.rev ?? null} onOpen={(d) => void openDiag(d)} activeCount={forActive.length} />
         </main>
 
-        <Splitter label="Resize preview" value={stageW} min={320} max={640} onChange={setStageW} invert />
+        <Splitter label="Resize preview" value={stageW} min={320} max={800} onChange={setStageW} invert />
         <div className="shrink-0" style={{ width: stageW }}>
-          <Stage projectId={id} state={state} />
+          <Stage projectId={id} state={state} sim={sim} onSim={setSim} attach={bridge.attach} onFrameLoad={bridge.onFrameLoad} />
         </div>
       </div>
 
