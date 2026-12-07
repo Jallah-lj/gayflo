@@ -13,7 +13,7 @@ const levelOf = (r: ConsoleRow) => (r.k === 'error' ? 'error' : r.level);
 const tone = (l: string) => (l === 'error' ? 'text-signal' : l === 'warn' ? 'text-warn' : 'text-ink');
 const netTone = (r: NetRow) => (r.error || (r.status !== null && r.status >= 400) ? 'text-signal' : r.status === null ? 'text-ink-3' : 'text-ink');
 
-export function LogPanel({ snap, ready, onClear, onExport }: { snap: Snapshot; ready: boolean; onClear(): void; onExport(): void }) {
+export function LogPanel({ snap, ready, onClear, onExport, sharing = false }: { snap: Snapshot; ready: boolean; onClear(): void; onExport(): void; sharing?: boolean }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('console');
   const [level, setLevel] = useState<Level>('all');
@@ -54,7 +54,8 @@ export function LogPanel({ snap, ready, onClear, onExport }: { snap: Snapshot; r
           {snap.evicted > 0 && <span className="text-warn"> · {snap.evicted} older discarded</span>}
           {snap.dropped > 0 && <span className="text-warn"> · {snap.dropped} dropped at the rate cap</span>}
         </span>
-        {!ready && <span className="ml-auto text-meta text-ink-3">Waiting for the preview…</span>}
+        {sharing && <span className="ml-auto text-meta font-medium text-ink-2" role="status" data-testid="log-sharing">Logs are being shared with a connected tool</span>}
+        {!ready && <span className={`${sharing ? '' : 'ml-auto '}text-meta text-ink-3`}>Waiting for the preview…</span>}
       </div>
 
       {open && (

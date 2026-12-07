@@ -361,6 +361,15 @@ describe('every token change is recorded and can be reverted (RF-23)', () => {
     expect(act.some((e: any) => e.path === 'mine.md')).toBe(false);
   });
 
+  it('attributes a person\'s own actions to the person, not to the key they concern', async () => {
+    const t = await mint({ name: 'victim of a revoke' });
+    await alice.req('DELETE', `/v1/tokens/${t.id}`);
+    const act = (await alice.req('GET', '/v1/activity?limit=200')).json.activity;
+    const row = act.find((e: any) => e.action === 'token.revoke' && e.tokenId === t.id);
+    expect(row).toBeTruthy();
+    expect(row.tokenName).toBeNull();
+  });
+
   it('records the build trigger, with the token that did it', async () => {
     const t = await mint({ name: 'builder bot', scopes: ['preview:trigger'] });
     await as(t.secret, 'POST', `/v1/projects/${pA}/builds`);

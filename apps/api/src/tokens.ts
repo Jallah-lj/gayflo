@@ -322,7 +322,7 @@ export class ActivityService {
         'share.revoke': 'Revoked a share link', 'change.revert': `Reverted a change to ${String(meta.path ?? 'a file')}`,
       };
       out.push({
-        id: e.id, at: e.createdAt, kind: 'event', action: e.action, tokenId, tokenName: tokenId ? (tname.get(tokenId) ?? 'a deleted token') : null,
+        id: e.id, at: e.createdAt, kind: 'event', action: e.action, tokenId, tokenName: e.actorKind === 'token' && tokenId ? (tname.get(tokenId) ?? 'a deleted token') : null, // person-made events (create, revoke, undo) read as "You"
         projectId: e.projectId, projectName: e.projectId ? (pname.get(e.projectId) ?? null) : null, summary: label[e.action] ?? e.action, path: null, changeId: null, revertable: false, reverted: false,
       });
     }

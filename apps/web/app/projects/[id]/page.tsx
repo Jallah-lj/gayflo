@@ -13,6 +13,7 @@ import { LogPanel } from '@/components/LogPanel';
 import { Stage } from '@/components/Stage';
 import { deviceById, resolveEnvironment } from '@gayflo/devices';
 import { useBridge } from '@/lib/useBridge';
+import { useLogShare } from '@/lib/useLogShare';
 import { useSim } from '@/lib/sim';
 import { Button, ProofMark, Wordmark } from '@/components/ui';
 
@@ -33,13 +34,17 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
   const [treeW, setTreeW] = useState(208);
   const [stageW, setStageW] = useState(440);
 
+  const ownRev = useRef(0);
+  const [external, setExternal] = useState(false);
+  const [editorVersion, setEditorVersion] = useState(0);
   const pending = useRef(new Map<string, string>());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const cache = useRef(new Map<string, string>());
   const { state, connection } = useLive(id);
   const [sim, setSim] = useSim();
   const resolved = useMemo(() => resolveEnvironment(deviceById(sim.deviceId)!, sim.orientation, sim.scheme), [sim]);
-  const bridge = useBridge(resolved.env);
+  const logShare = useLogShare(id);
+  const bridge = useBridge(resolved.env, logShare.push);
 
   function exportLogs() {
     const data = bridge.exportData();
@@ -66,6 +71,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
         if (!live) return;
         if (!u) return router.replace('/login');
         setName(p.project.name);
+        ownRev.current = p.project.headRev;
         setFiles(f);
         const entry = f.find((x) => /^App\.(tsx|jsx|ts|js)$/.test(x.path))?.path ?? f[0]?.path ?? null;
         if (entry) {
@@ -89,7 +95,8 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
     if (content === undefined) return;
     pending.current.delete(path);
     try {
-      await api.writeFile(id, path, content);
+      const w = await api.writeFile(id, path, content);
+      ownRev.current = Math.max(ownRev.current, w.rev);
       setSaveError(null);
       setDirty((d) => { if (pending.current.has(path)) return d; const n = new Set(d); n.delete(path); return n; });
       setSaved((s) => new Set(s).add(path));
@@ -138,6 +145,33 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
 
   const anyDirty = dirty.size > 0;
 
+  // A connected tool (or another tab) changed the project: say so instead of letting autosave quietly overwrite it.
+  // The short wait lets this tab's own save response arrive first, so its own edits never trigger the notice.
+  const liveRev = state?.rev ?? 0;
+  useEffect(() => {
+    if (!loaded) return;
+    if (liveRev <= ownRev.current) { setExternal(false); return; }
+    const t = setTimeout(() => { if (liveRev > ownRev.current) setExternal(true); }, 1500);
+    return () => clearTimeout(t);
+  }, [liveRev, loaded]);
+
+  async function loadExternal() {
+    await Promise.all([...pending.current.keys()].map((p) => flush(p)));
+    cache.current.clear();
+    const f = await api.files(id);
+    setFiles(f);
+    const target = active && f.some((x) => x.path === active) ? active : (f.find((x) => /^App\.(tsx|jsx|ts|js)$/.test(x.path))?.path ?? f[0]?.path ?? null);
+    if (target) {
+      const c = (await api.readFile(id, target)).content;
+      cache.current.set(target, c);
+      setInitial(c);
+    }
+    setActive(target);
+    setEditorVersion((v) => v + 1);
+    ownRev.current = Math.max(ownRev.current, liveRev);
+    setExternal(false);
+  }
+
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex items-center justify-between gap-4 border-b px-4 py-2">
@@ -150,6 +184,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
           <span className="text-meta text-ink-3" role="status">
             {connection === 'live' ? 'Connected' : connection === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
           </span>
+          <Link href="/connect" className="text-ui text-ink-2 underline underline-offset-4">Connect tools</Link>
           <Button variant="primary" onClick={() => setShare(true)}>Share</Button>
         </div>
       </header>
@@ -164,7 +199,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
             onOpen={(p) => void open(p)}
             onCreate={async (p) => {
               try {
-                await api.writeFile(id, p, '');
+                ownRev.current = Math.max(ownRev.current, (await api.writeFile(id, p, '')).rev);
                 setFiles(await api.files(id));
                 cache.current.set(p, '');
                 await open(p);
@@ -174,7 +209,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
             onRename={async (from, to) => {
               try {
                 await flush(from);
-                await api.renameFile(id, from, to);
+                ownRev.current = Math.max(ownRev.current, (await api.renameFile(id, from, to)).rev);
                 const c = cache.current.get(from);
                 cache.current.delete(from);
                 if (c !== undefined) cache.current.set(to, c);
@@ -186,7 +221,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
             onDelete={async (p) => {
               pending.current.delete(p);
               clearTimeout(timers.current.get(p));
-              await api.deleteFile(id, p);
+              ownRev.current = Math.max(ownRev.current, (await api.deleteFile(id, p)).rev);
               cache.current.delete(p);
               const next = await api.files(id);
               setFiles(next);
@@ -204,9 +239,15 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
               {saveError ? <span className="font-medium text-signal">{saveError}</span> : anyDirty ? 'Saving…' : active && saved.has(active) ? 'Saved' : ''}
             </span>
           </div>
+          {external && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-signal px-3 py-2 text-ui text-ink" data-testid="external-change">
+              <span>This project was changed outside this editor, by a connected tool or another tab. Your next edit would overwrite that change.</span>
+              <Button onClick={() => void loadExternal()}>Load the changes</Button>
+            </div>
+          )}
           <div className="min-h-0 flex-1">
             {loaded && active ? (
-              <CodeEditor docKey={active} initial={initial} diagnostics={diagnostics} onChange={onChange} onSaveNow={() => void flush(active)} label={`Editing ${active}`} />
+              <CodeEditor docKey={active} initial={initial} version={editorVersion} diagnostics={diagnostics} onChange={onChange} onSaveNow={() => void flush(active)} label={`Editing ${active}`} />
             ) : loaded ? (
               <p className="p-6 text-ink-2">This project has no files. Use “New file” to add App.tsx.</p>
             ) : (
@@ -214,7 +255,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
             )}
           </div>
 
-          <LogPanel snap={bridge.snap} ready={bridge.ready} onClear={bridge.clear} onExport={exportLogs} />
+          <LogPanel snap={bridge.snap} ready={bridge.ready} onClear={bridge.clear} onExport={exportLogs} sharing={logShare.sharing} />
           <BuildLine status={state?.status ?? 'none'} rev={state?.rev ?? 0} diagnostics={diagnostics} published={state?.publish?.rev ?? null} onOpen={(d) => void openDiag(d)} activeCount={forActive.length} />
         </main>
 
