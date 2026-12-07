@@ -33,6 +33,8 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
   const [share, setShare] = useState(false);
   const [treeW, setTreeW] = useState(208);
   const [stageW, setStageW] = useState(440);
+  // A larger phone is easier to judge: start the preview pane at about 40% of the window (440 to 720 px). Set after mount so the server HTML matches.
+  useEffect(() => { setStageW(Math.min(720, Math.max(440, Math.round(window.innerWidth * 0.4)))); }, []);
 
   const ownRev = useRef(0);
   const [external, setExternal] = useState(false);
@@ -260,7 +262,7 @@ export default function Workbench({ params }: { params: Promise<{ id: string }> 
           <BuildLine status={state?.status ?? 'none'} rev={state?.rev ?? 0} diagnostics={diagnostics} published={state?.publish?.rev ?? null} onOpen={(d) => void openDiag(d)} activeCount={forActive.length} />
         </main>
 
-        <Splitter label="Resize preview" value={stageW} min={320} max={800} onChange={setStageW} invert />
+        <Splitter label="Resize preview" value={stageW} min={320} max={1200} onChange={setStageW} invert />
         <div className="shrink-0" style={{ width: stageW }}>
           <Stage projectId={id} state={state} sim={sim} onSim={setSim} attach={bridge.attach} onFrameLoad={bridge.onFrameLoad} />
         </div>

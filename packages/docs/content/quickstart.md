@@ -89,6 +89,7 @@ Now break it on purpose: delete a closing bracket. The line at the bottom of the
 Above the phone:
 
 - **Device** picks one of five iPhones or five Android phones. The frame, the size the app sees and the safe areas follow the choice.
+- **Fit** (the size menu) makes the phone as large as the space allows. Choose **Fit width** to fill the width of the space, or **100%**, **125%** or **150%** for a fixed size: the area scrolls down if the phone is taller than the window. Drag the divider left of the phone to give it more room.
 - **Landscape** / **Portrait** rotates it. The app re-lays-out; it is not reloaded.
 - **Light** / **Dark** sets the colour scheme the app sees. This changes the phone, not the page around it.
 - **Show logs** (under the editor) opens the console and network logs of the running app.

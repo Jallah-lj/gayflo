@@ -95,6 +95,9 @@ describe('resolveEnvironment', () => {
     expect(fitScale(402, 874, 800, 1748)).toBe(1);
     expect(fitScale(402, 874, 800, 437)).toBeCloseTo(0.5, 2);
     expect(fitScale(402, 874, 0, 0)).toBe(0.1);
+    // a larger ceiling lets a big stage show the phone bigger, and a small stage still shrinks it
+    expect(fitScale(402, 874, 2000, 2000, 0, 1.5)).toBe(1.5);
+    expect(fitScale(402, 874, 800, 437, 0, 1.5)).toBeCloseTo(0.5, 2);
   });
 });
 

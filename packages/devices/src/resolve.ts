@@ -34,8 +34,8 @@ export function resolveEnvironment(device: Device, orientation: Orientation, col
   };
 }
 
-/** How much to shrink the frame so it fits a stage; never enlarges beyond 1. Pure so it can be tested. */
-export function fitScale(frameW: number, frameH: number, stageW: number, stageH: number, pad = 0): number {
-  const k = Math.min((stageW - pad) / frameW, (stageH - pad) / frameH, 1);
+/** How much to shrink the frame so it fits a stage; never enlarges beyond `max` (default 1). Pure so it can be tested. */
+export function fitScale(frameW: number, frameH: number, stageW: number, stageH: number, pad = 0, max = 1): number {
+  const k = Math.min((stageW - pad) / frameW, (stageH - pad) / frameH, max);
   return Math.max(0.1, Number.isFinite(k) ? k : 1);
 }

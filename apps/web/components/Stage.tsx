@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEVICES, deviceById, fitScale, resolveEnvironment, type Level } from '@gayflo/devices';
 import { api, type ProjectState } from '@/lib/api';
 import { PREVIEW_ORIGIN } from '@/lib/env';
-import type { Sim } from '@/lib/sim';
+import { ZOOMS, type Sim } from '@/lib/sim';
 import { Button } from './ui';
 import { DeviceFrame, FRAME_PAD } from './DeviceFrame';
 
@@ -54,7 +54,10 @@ export function Stage({ projectId, state, sim, onSim, attach, onFrameLoad }: {
 
   const device = deviceById(sim.deviceId) ?? DEVICES[0]!;
   const r = useMemo(() => resolveEnvironment(device, sim.orientation, sim.scheme), [device, sim.orientation, sim.scheme]);
-  const k = fitScale(r.width + FRAME_PAD, r.height + FRAME_PAD, box.w, box.h, 16);
+  // Fit: as large as the pane allows, up to 150%. A fixed zoom keeps its size and the pane scrolls.
+  const k = sim.zoom === 'fit' ? fitScale(r.width + FRAME_PAD, r.height + FRAME_PAD, box.w, box.h, 16, 1.5)
+    : sim.zoom === 'width' ? fitScale(r.width + FRAME_PAD, 1, box.w, 1e9, 24, 1.5)
+    : Number(sim.zoom) / 100;
   const unit = device.platform === 'ios' ? 'pt' : 'dp';
   const noBuildYet = !state?.publish;
   const src = device.sources;
@@ -76,6 +79,11 @@ export function Stage({ projectId, state, sim, onSim, attach, onFrameLoad }: {
           aria-label={`Rotate to ${sim.orientation === 'portrait' ? 'landscape' : 'portrait'}`}>
           {sim.orientation === 'portrait' ? 'Landscape' : 'Portrait'}
         </Button>
+        <label className="sr-only" htmlFor="zoom-select">Size</label>
+        <select id="zoom-select" value={sim.zoom} onChange={(e) => onSim({ zoom: e.target.value as Sim['zoom'] })}
+          className="h-8 rounded-input border border-ink bg-paper px-2 text-ui text-ink">
+          {ZOOMS.map((z) => <option key={z} value={z}>{z === 'fit' ? 'Fit' : z === 'width' ? 'Fit width' : `${z}%`}</option>)}
+        </select>
         <div role="group" aria-label="Appearance" className="flex">
           {(['light', 'dark'] as const).map((s) => (
             <button key={s} type="button" aria-pressed={sim.scheme === s} onClick={() => onSim({ scheme: s })}
@@ -86,12 +94,13 @@ export function Stage({ projectId, state, sim, onSim, attach, onFrameLoad }: {
         </div>
       </div>
 
-      <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
+      <div ref={area} className="relative flex min-h-0 flex-1 overflow-auto p-2">
         {sameOrigin ? (
           <p role="alert" className="p-4 text-ui text-signal">Preview is disabled: its host name matches this app&apos;s host name, so they would share cookies. Set NEXT_PUBLIC_PREVIEW_ORIGIN to a different host name (for example 127.0.0.1 instead of localhost).</p>
         ) : failed ? (
           <p role="alert" className="p-4 text-ui text-signal">Could not open the preview.</p>
         ) : (
+          <div className="m-auto">
           <DeviceFrame r={r} scale={k}>
             {token && (
               <iframe
@@ -107,6 +116,7 @@ export function Stage({ projectId, state, sim, onSim, attach, onFrameLoad }: {
               />
             )}
           </DeviceFrame>
+          </div>
         )}
         {noBuildYet && token && (
           <p className="pointer-events-none absolute inset-x-0 top-0 bg-paper p-3 text-ui text-ink-2" role="status">

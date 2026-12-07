@@ -204,6 +204,27 @@ try {
     await page.getByRole('button', { name: 'Light', exact: true }).click();
     if (dark !== 'true') throw new Error('Dark is not pressed');
     if (pageBg !== 'rgb(243, 239, 230)') throw new Error(`the page around the phone changed with Dark: ${pageBg} (the page says it does not)`);
+    // the size menu: Fit fills the pane; 150% is bigger and scrolls; the choice is remembered
+    const frameH = async () => (await page.getByTestId('device-frame').boundingBox())!.height;
+    const sizes = (await page.getByLabel('Size', { exact: true }).evaluate((s: HTMLSelectElement) => [...s.options].map((o) => o.text))).join(',');
+    if (sizes !== 'Fit,Fit width,100%,125%,150%') throw new Error(`size menu: ${sizes}`);
+    const fitH = await frameH();
+    await page.getByLabel('Size', { exact: true }).selectOption('width');
+    await page.waitForTimeout(300);
+    const widthH = await frameH();
+    if (!(widthH > fitH * 1.2)) throw new Error(`Fit width (${widthH}) is not clearly bigger than Fit (${fitH})`);
+    await page.screenshot({ path: `${shots}/docs-workbench-fitwidth.png` });
+    await page.getByLabel('Size', { exact: true }).selectOption('150');
+    await page.waitForTimeout(300);
+    const bigH = await frameH();
+    if (!(bigH > fitH * 1.2)) throw new Error(`150% (${bigH}) is not clearly bigger than Fit (${fitH})`);
+    await page.screenshot({ path: `${shots}/docs-workbench-150.png` });
+    await page.reload();
+    await page.waitForTimeout(800);
+    if ((await page.getByLabel('Size', { exact: true }).inputValue()) !== '150') throw new Error('the size was not remembered');
+    await page.getByLabel('Size', { exact: true }).selectOption('fit');
+    await page.waitForTimeout(300);
+    out.fit = `${Math.round(fitH)}px tall at 1360x820`;
     await page.getByRole('button', { name: 'Show logs' }).click();
     await page.getByRole('button', { name: 'Hide logs' }).waitFor();
     await page.getByRole('button', { name: 'Hide logs' }).click();
