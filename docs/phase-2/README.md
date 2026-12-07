@@ -41,7 +41,7 @@ import { useColorScheme, useWindowDimensions } from 'react-native';
 | Design tokens respected | `npm run lint` | `design tokens: 19 files clean` |
 | Everything end to end in a real browser | `node scripts/setup-browser.mjs` once, then `LD_LIBRARY_PATH=/tmp/al2023x/lib npm run e2e` | `30/30 steps passed` |
 
-Stop `npm run dev` before `npm run e2e` (two Next dev servers cannot share a directory).
+Checked from a fresh `git clone` (`npm ci`, 192 tests, lint, typecheck, and `E2E_SCHEME=dark npm run e2e` 30/30) on 2026-12-07; the light-scheme run is 30/30 too. Stop `npm run dev` before `npm run e2e` (two Next dev servers cannot share a directory).
 
 ## M2 exit criteria
 
