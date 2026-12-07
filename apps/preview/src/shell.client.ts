@@ -3,6 +3,11 @@
  * It owns the token, the WebSocket and the network. The user's app runs in a nested sandboxed iframe
  * (opaque origin, scripts only) that never sees the token, cookies or this origin's storage (threat T-03/T-04).
  */
+import { DEFAULT_ENV, isGfw, sanitizeEnv, sanitizeEvents, type PreviewEnv, type ToWorkbench } from '@gayflo/devices/env';
+
+/** Compiled app-frame script (environment + capture), embedded at build time by the server. */
+declare const __APPFRAME_JS__: string;
+
 interface Publish { rev: number; hash: string; vendorHash: string }
 interface State { rev: number; status: string; diagnostics: unknown[]; publish: Publish | null }
 
@@ -19,6 +24,17 @@ let current: HTMLIFrameElement | null = null;
 let ws: WebSocket | null = null;
 let attempt = 0;
 const listeners = new WeakMap<HTMLIFrameElement, (ev: MessageEvent) => void>();
+
+// Device simulation and log capture exist only for the author's workbench (kind "stage"), never for share links.
+const isStage = kind === 'stage';
+const parents = (document.body.dataset.parents ?? '').split(' ').filter(Boolean);
+let workbench: string | null = null; // set only after a verified handshake
+let env: PreviewEnv = DEFAULT_ENV;
+
+const toWorkbench = (m: ToWorkbench) => {
+  // exact target origin: if the parent navigated elsewhere the browser drops the message
+  if (workbench) try { parent.postMessage(m, workbench); } catch { /* ignore */ }
+};
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -53,6 +69,7 @@ const PRELUDE = `(function(){
 })();`;
 
 function doc(vendorCode: string, appCode: string) {
+  const device = isStage ? `<script>window.__GF_INIT__=${JSON.stringify(env)}</script>\n<script>${esc(__APPFRAME_JS__)}</script>\n` : '';
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>html,body{height:100%;margin:0}body{overscroll-behavior:none}#root{display:flex;height:100%;flex-direction:column}</style>
@@ -109,12 +126,19 @@ function mount(html: string, pub: Publish, t0: number) {
     loadedHash = pub.hash;
     loading = null;
     say(null);
+    toWorkbench({ gfw: 1, type: 'rendered' });
     ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ t: 'rendered', rev: pub.rev, ms: Math.round(performance.now() - t0) }));
   };
   const onMsg = (ev: MessageEvent) => {
     if (ev.source !== frame.contentWindow) return; // only OUR child frame may speak
-    const d = ev.data as { gf?: number; type?: string; message?: string } | null;
+    const d = ev.data as { gf?: number; type?: string; message?: string; events?: unknown; dropped?: unknown } | null;
     if (!d || d.gf !== 1) return;
+    if (isStage && d.type === 'hello') frame.contentWindow?.postMessage({ gf: 1, type: 'env', env }, '*');
+    if (isStage && d.type === 'events') {
+      const events = sanitizeEvents(d.events);
+      const dropped = typeof d.dropped === 'number' && Number.isFinite(d.dropped) ? Math.max(0, Math.min(1e9, Math.round(d.dropped))) : 0;
+      if (events.length || dropped) toWorkbench({ gfw: 1, type: 'events', events, dropped });
+    }
     if (d.type === 'rendered') show();
     if (d.type === 'error') {
       say(`Runtime error: ${String(d.message ?? 'unknown').slice(0, 300)}`, 'error');
@@ -170,6 +194,26 @@ function connect() {
     say('Reconnecting…');
     setTimeout(connect, wait);
   };
+}
+
+/* ---- workbench handshake (stage only). Accept nothing unless the sender is our parent window AND its origin
+   is on the allow-list the server wrote into the page. Until then no log leaves this frame. ---- */
+if (isStage) {
+  addEventListener('message', (ev: MessageEvent) => {
+    if (ev.source !== parent || !parents.includes(ev.origin) || !isGfw(ev.data)) return;
+    const d = ev.data as { type: string; env?: unknown };
+    if (d.type === 'hello') {
+      workbench = ev.origin;
+      toWorkbench({ gfw: 1, type: 'ready' });
+    } else if (d.type === 'env' && workbench === ev.origin) {
+      const next = sanitizeEnv(d.env);
+      if (!next) return;
+      env = next;
+      for (const f of document.querySelectorAll('iframe')) f.contentWindow?.postMessage({ gf: 1, type: 'env', env }, '*');
+    }
+  });
+  // Announce ourselves with no payload so a workbench that loaded first can start the handshake.
+  try { parent.postMessage({ gfw: 1, type: 'ready' } satisfies ToWorkbench, '*'); } catch { /* ignore */ }
 }
 
 if (kind !== 'stage') {

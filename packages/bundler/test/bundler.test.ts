@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import vm from 'node:vm';
 import { buildProject, buildVendor, SUPPORTED_IMPORTS, TOOLCHAIN_VERSION } from '../src/index.ts';
 
 const APP = `import React from 'react';\nimport { View, Text } from 'react-native';\nexport default function App(){ return <View><Text>Morning run</Text></View>; }`;
@@ -120,5 +121,34 @@ describe('buildVendor', () => {
   });
   it('lists supported imports', () => {
     expect(SUPPORTED_IMPORTS).toContain('react-native');
+  });
+});
+
+describe('device-aware vendor modules', () => {
+  it('accepts react-native-safe-area-context and builds an app that uses it', async () => {
+    expect(SUPPORTED_IMPORTS).toContain('react-native-safe-area-context');
+    const r = await buildProject({ files: { 'App.tsx': `import { SafeAreaProvider, useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context'; import { Text } from 'react-native'; export default function App(){ const i = useSafeAreaInsets(); return <SafeAreaProvider><SafeAreaView><Text>{i.top}</Text></SafeAreaView></SafeAreaProvider>; }` } });
+    expect(r.ok).toBe(true);
+  });
+  it('reports a missing safe-area export at build time instead of shipping undefined', async () => {
+    const r = await buildProject({ files: { 'App.tsx': `import { useSafeAreaThing } from 'react-native-safe-area-context'; export default () => useSafeAreaThing();` } });
+    expect(r.ok).toBe(false);
+  });
+  it('the toolchain version changed with the vendor contents (cache keys must not reuse gf1 artifacts)', () => {
+    expect(TOOLCHAIN_VERSION.startsWith('gf2+')).toBe(true);
+  });
+  it('vendor map: react-native exposes our SafeAreaView; the module follows the env store', async () => {
+    const v = await buildVendor();
+    const ctx: Record<string, unknown> = { console, setTimeout, clearTimeout, queueMicrotask };
+    ctx.globalThis = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(v.code, ctx);
+    const map = ctx.__GF_VENDOR__ as Record<string, Record<string, unknown>>;
+    const sa = map['react-native-safe-area-context']!;
+    expect(map['react-native']!.SafeAreaView).toBe(sa.SafeAreaView);
+    const R = map.react as { createElement: (...a: unknown[]) => unknown };
+    expect(typeof R.createElement).toBe('function');
+    // every name the facade exports exists at runtime
+    for (const n of ['SafeAreaProvider', 'SafeAreaView', 'useSafeAreaInsets', 'useSafeAreaFrame', 'SafeAreaInsetsContext', 'SafeAreaFrameContext']) expect(sa[n], n).toBeDefined();
   });
 });

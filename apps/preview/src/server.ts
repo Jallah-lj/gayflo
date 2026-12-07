@@ -48,9 +48,16 @@ export async function createPreview(opts: PreviewOptions) {
   };
 
   // Browser script for the shell page, compiled once at startup.
+  // The app-frame script (environment, console and network capture) is compiled first and embedded as text:
+  // the shell writes it into the app frame's srcdoc, so no extra request is needed.
+  const appFrame = await esbuild.build({
+    entryPoints: [fileURLToPath(new URL('./appframe.client.ts', import.meta.url))],
+    bundle: true, minify: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', logLevel: 'silent',
+  });
   const shell = await esbuild.build({
     entryPoints: [fileURLToPath(new URL('./shell.client.ts', import.meta.url))],
     bundle: true, minify: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', logLevel: 'silent',
+    define: { __APPFRAME_JS__: JSON.stringify(appFrame.outputFiles[0]!.text) },
   });
   const shellJs = shell.outputFiles[0]!.text;
   const shellHash = sha256Hex(shellJs).slice(0, 16);
@@ -244,7 +251,7 @@ export async function createPreview(opts: PreviewOptions) {
 
     if (!sub) {
       pageHeaders(res);
-      return void res.end(shellPage(r.kind, shellHash));
+      return void res.end(shellPage(r.kind, shellHash, opts.frameAncestors));
     }
     // Only the CURRENT published bundle and vendor bundle are served: an old hash can't be used to read stale code.
     const bundleHash = m[4];

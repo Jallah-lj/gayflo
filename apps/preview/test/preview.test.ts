@@ -89,6 +89,27 @@ describe('share page', () => {
   });
 });
 
+describe('device simulation bridge', () => {
+  it('stage pages list the allowed workbench origins; share pages carry no bridge data', async () => {
+    const st = (await call('POST', `/v1/projects/${pid}/stage`)).json.token as string;
+    const stage = await (await get(`/s/${st}`)).text();
+    expect(stage).toContain('data-kind="stage"');
+    expect(stage).toContain(`data-parents="${APP_ORIGIN}"`);
+    const share = await (await get(`/s/${token}`)).text();
+    expect(share).toContain('data-kind="share"');
+    expect(share).not.toContain('data-parents');
+  });
+
+  it('serves a shell script that contains the app-frame capture code and handshake check', async () => {
+    const html = await (await get(`/s/${token}`)).text();
+    const src = /src="(\/_shell\/[^"]+)"/.exec(html)![1]!;
+    const js = await (await get(src)).text();
+    expect(js).toContain('prefers-color-scheme'); // matchMedia patch is embedded
+    expect(js).toContain('devicePixelRatio');
+    expect(js).toContain('[redacted]');
+  });
+});
+
 describe('bundle serving', () => {
   it('serves the current app and vendor bundles to a valid token', async () => {
     const pub = await publishOf();

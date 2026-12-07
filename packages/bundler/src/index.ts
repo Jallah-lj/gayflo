@@ -6,8 +6,14 @@ import { BUILD_LIMITS, FILE_LIMITS, normalizePath, sha256Hex, type Diagnostic } 
 const require = createRequire(import.meta.url);
 
 /** Modules a project may import. Everything else is refused with a diagnostic (no install, no network: T-07). */
-const VENDOR_MODULES = ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-native'] as const;
+const VENDOR_MODULES = ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-native', 'react-native-safe-area-context'] as const;
 const VENDOR_SOURCE: Record<string, string> = { 'react-native': 'react-native-web' };
+
+/** Our own vendor modules (not an npm package we load): compiled from source into the vendor bundle. */
+const OWN_VENDOR: Record<string, string> = { 'react-native-safe-area-context': new URL('./vendor/safe-area.ts', import.meta.url).pathname };
+const OWN_EXPORTS: Record<string, string[]> = {
+  'react-native-safe-area-context': ['SafeAreaProvider', 'SafeAreaView', 'SafeAreaInsetsContext', 'SafeAreaFrameContext', 'useSafeAreaInsets', 'useSafeAreaFrame', 'useSafeArea', 'initialWindowMetrics'],
+};
 
 /** Tiny web implementations of Expo modules that templates commonly use. */
 const SHIMS: Record<string, string> = {
@@ -17,7 +23,7 @@ const SHIMS: Record<string, string> = {
 export const SUPPORTED_IMPORTS = [...VENDOR_MODULES, ...Object.keys(SHIMS)] as readonly string[];
 
 const pkgVersion = (name: string): string => (require(`${name}/package.json`) as { version: string }).version;
-export const TOOLCHAIN_VERSION = `gf1+rnw${pkgVersion('react-native-web')}+react${pkgVersion('react')}+esbuild${esbuild.version}`;
+export const TOOLCHAIN_VERSION = `gf2+rnw${pkgVersion('react-native-web')}+react${pkgVersion('react')}+esbuild${esbuild.version}`;
 
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '.json', '/index.tsx', '/index.ts', '/index.jsx', '/index.js'];
@@ -25,6 +31,7 @@ const EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '.json', '/index.tsx', '/i
 const exportCache = new Map<string, string[]>();
 function exportNames(mod: string): string[] {
   let names = exportCache.get(mod);
+  if (!names && OWN_EXPORTS[mod]) { names = OWN_EXPORTS[mod]; exportCache.set(mod, names); }
   if (!names) {
     const real = require(VENDOR_SOURCE[mod] ?? mod) as Record<string, unknown>;
     names = Object.keys(real).filter((k) => IDENT.test(k) && k !== 'default' && k !== '__esModule');
@@ -99,9 +106,11 @@ function vendorFacade(mod: string): string {
  */
 export async function buildVendor(): Promise<{ hash: string; code: string }> {
   const entry = [
-    ...VENDOR_MODULES.map((m, i) => `import * as m${i} from ${JSON.stringify(VENDOR_SOURCE[m] ?? m)};`),
+    ...VENDOR_MODULES.map((m, i) => `import * as m${i} from ${JSON.stringify(OWN_VENDOR[m] ?? VENDOR_SOURCE[m] ?? m)};`),
+    // react-native-web's SafeAreaView reads CSS env(), which is 0 in an iframe; ours reads the simulated device.
+    `import { SafeAreaView as __GFSafeAreaView } from ${JSON.stringify(OWN_VENDOR['react-native-safe-area-context'])};`,
     `globalThis.__GF_VENDOR__ = {`,
-    ...VENDOR_MODULES.map((m, i) => `  ${JSON.stringify(m)}: m${i},`),
+    ...VENDOR_MODULES.map((m, i) => (m === 'react-native' ? `  "react-native": { ...m${i}, SafeAreaView: __GFSafeAreaView },` : `  ${JSON.stringify(m)}: m${i},`)),
     `};`,
   ].join('\n');
   const r = await esbuild.build({

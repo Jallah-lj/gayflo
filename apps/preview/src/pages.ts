@@ -6,7 +6,13 @@ const BASE_CSS = `
 html,body{height:100%;margin:0;background:var(--paper);color:var(--ink);font:15px/24px ${FONT}}
 `;
 
-export function shellPage(kind: 'share' | 'stage', scriptHash: string): string {
+const attr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+/**
+ * `parents` are the origins allowed to frame the platform preview. Only the `stage` kind (the author's own
+ * workbench) lists them in the page: share links never talk to a parent window.
+ */
+export function shellPage(kind: 'share' | 'stage', scriptHash: string, parents: readonly string[] = []): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow"><title>App preview</title>
@@ -22,7 +28,7 @@ body{display:flex;flex-direction:column}
 #bar button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 body[data-kind=stage] #bar{display:none}
 </style></head>
-<body data-kind="${kind}">
+<body data-kind="${kind}"${kind === 'stage' ? ` data-parents="${attr(parents.join(' '))}"` : ''}>
 <main id="stage"></main><div id="notice" role="status" hidden></div>
 <footer id="bar"><span>Hosted by Gayflo · content is made by its author</span><button type="button" aria-label="Collapse footer">×</button></footer>
 <script src="/_shell/${scriptHash}.js"></script>
