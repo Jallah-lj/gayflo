@@ -1,4 +1,4 @@
-import { eq, openDb, schema, type OpenedDb } from '@gayflo/db';
+import { eq, isNull, openDb, schema, type OpenedDb } from '@gayflo/db';
 import type { App } from '../../../apps/api/src/app.ts';
 import { login, testApp, type Client } from '../../../apps/api/test/helpers.ts';
 import type { Scope } from '@gayflo/core';
@@ -34,6 +34,9 @@ export async function makeEnv(): Promise<Env> {
   return {
     app, opened, alice, projectId, otherId, fetch: f,
     async mint(scopes, over = {}) {
+      // keep clear of the per-person token limit (that limit has its own test): retire the oldest tokens when close to it
+      const active = await opened.db.select({ id: schema.apiTokens.id }).from(schema.apiTokens).where(isNull(schema.apiTokens.revokedAt)).orderBy(schema.apiTokens.createdAt);
+      if (active.length >= 20) for (const t of active.slice(0, 10)) await opened.db.update(schema.apiTokens).set({ revokedAt: new Date() }).where(eq(schema.apiTokens.id, t.id));
       const r = await alice.req('POST', '/v1/tokens', { name: 'mcp test', scopes, projectIds: [projectId], ...over });
       if (r.status !== 201) throw new Error(`mint ${r.status} ${JSON.stringify(r.json)}`);
       return { secret: r.json.secret, id: r.json.token.id };
