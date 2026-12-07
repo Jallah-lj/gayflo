@@ -20,7 +20,7 @@
 |---|---|
 | Every page followed from scratch by a person who did not write it, timed; quickstart at most 15:00 | **NOT MET.** `tester-checklist.md` is ready. |
 | Each page carries a stamp | Met (9 of 9). |
-| Each claim linked in a claims table to a test, output or screenshot | Met in form: `claims.md`, 58 rows. Evidence quality varies by status (`ran`, `unit`, `seen`, `read`, `NOT VERIFIED`). |
+| Each claim linked in a claims table to a test, output or screenshot | Met in form: `claims.md`, 60 rows. Evidence quality varies by status (`ran`, `unit`, `seen`, `read`, `NOT VERIFIED`). |
 | Broken-link and snippet-execution checks in CI | Scripts met (`verify:docs`). The CI file `.github/workflows/ci.yml` is written but **has never run on GitHub**. |
 | CLI reference diff test | Met. |
 | Demo: a newcomer reaches the phone preview using only the docs | **NOT MET.** |

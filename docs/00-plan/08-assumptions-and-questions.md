@@ -63,7 +63,7 @@ I recommend **(a) for local use plus (b) for demos**. Both are dev-only. Neither
 ### Questions added in Phase 2
 | # | Question | Why it matters | Blocks | Default I used |
 |---|---|---|---|---|
-| Q14 | Should `Platform.OS` report `ios` / `android` for the selected device? | Apps branch on it; the web preview cannot run native-only branches (R-01) | Nothing | Stays `web` on every device; stated in the Stage details |
+| Q14 | Should `Platform.OS` report `ios` / `android` for the selected device? | Apps branch on it; the web preview cannot run native-only branches (R-01) | Nothing | **Answered 2026-12-07 (owner): web only.** Stays `web` on every device; stated in the Stage details; no native builds (ADR-041) |
 | Q15 | Foldables (iPhone Duo, Pixel 11 Pro Fold) are a v1 non-goal. Still excluded? | Catalogue scope | Nothing | Excluded |
 | Q4b | (still open) Exact phone models and OS versions | M2's real-device criterion | **M2 real-device sign-off** | Criterion stays NOT RUN |
 

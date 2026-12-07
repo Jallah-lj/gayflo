@@ -33,8 +33,8 @@ IDs are stable. Every test, milestone and doc claim refers back to one of them.
 - **RF-15** Network panel: `fetch`/`XMLHttpRequest` from the preview, with method, URL, status, duration, sizes, headers, truncated bodies.
 - **RF-16** Logs persist for the preview session and can be cleared and exported.
 
-### Native track (Phase 2.5, scope pending Q5)
-- **RF-17** Project can be opened on a real device via Expo Go through a QR code.
+### Native track (Phase 2.5, scope pending Q5; **superseded 2026-12-07 by ADR-041: Gayflo is web-only, no Expo Go or native builds are planned**)
+- **RF-17** *(not planned, ADR-041)* Project can be opened on a real device via Expo Go through a QR code.
 
 ### AI and developer connectivity (Phase 3)
 - **RF-18** Users can create API tokens with scopes (`project:read`, `project:write`, `preview:trigger`, `logs:read`), per-project restriction, expiry; shown once; stored hashed.
@@ -48,6 +48,7 @@ IDs are stable. Every test, milestone and doc claim refers back to one of them.
 - **RF-24** Docs site: quickstart, iOS setup, Android setup, connecting AI agents, CLI reference, troubleshooting.
 - **RF-25** Each docs page has a "verified on" stamp: product version, date, and the tester's result.
 - **RF-26** CLI reference is generated from the CLI's own command definitions, so it cannot drift.
+- **RF-30** A valid share link can be added to a phone's Home Screen: the page offers a web app manifest and icons (ADR-041). Only the web preview is installed; it is not a store app.
 
 ### Hardening (Phase 5)
 - **RF-27** Quotas and rate limits per user, project, token, and IP.

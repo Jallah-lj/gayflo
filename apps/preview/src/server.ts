@@ -6,6 +6,7 @@ import * as esbuild from 'esbuild';
 import { WebSocket, WebSocketServer } from 'ws';
 import { safeEqual, sha256, sha256Hex, type ProjectState, type PublishInfo, type ServerFrame } from '@gayflo/core';
 import { bundleKey, vendorKey, type ObjectStore } from '@gayflo/storage';
+import { iconPng, manifestFor } from './icon.ts';
 import { goneHtml, passwordPage, shellPage } from './pages.ts';
 
 export interface PreviewOptions {
@@ -213,7 +214,7 @@ export async function createPreview(opts: PreviewOptions) {
       return void res.end(shellJs);
     }
 
-    const m = /^\/s\/([^/]+)(?:\/(unlock|v\/([0-9a-f]{64})\.js|b\/([0-9a-f]{64})\.js))?$/.exec(path);
+    const m = /^\/s\/([^/]+)(?:\/(unlock|manifest\.webmanifest|icon\/(180|192|512)\.png|v\/([0-9a-f]{64})\.js|b\/([0-9a-f]{64})\.js))?$/.exec(path);
     if (!m || !TOKEN_RE.test(m[1]!)) return gone(res);
     const token = m[1]!;
     const sub = m[2];
@@ -253,9 +254,19 @@ export async function createPreview(opts: PreviewOptions) {
       pageHeaders(res);
       return void res.end(shellPage(r.kind, shellHash, opts.frameAncestors));
     }
+    // Home-screen metadata: only for a valid, unlocked link and only for share links (never the author's own stage).
+    if (sub === 'manifest.webmanifest' || m[3]) {
+      if (r.kind !== 'share') { baseHeaders(res); res.statusCode = 404; return void res.end(); }
+      if (m[3]) {
+        baseHeaders(res, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600', 'Cross-Origin-Resource-Policy': 'same-origin' });
+        return void res.end(iconPng(Number(m[3])));
+      }
+      baseHeaders(res, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return void res.end(manifestFor(token));
+    }
     // Only the CURRENT published bundle and vendor bundle are served: an old hash can't be used to read stale code.
-    const bundleHash = m[4];
-    const vendorHash = m[3];
+    const bundleHash = m[5];
+    const vendorHash = m[4];
     const cur = r.publish;
     if (!cur || (bundleHash && bundleHash !== cur.hash) || (vendorHash && vendorHash !== cur.vendorHash)) {
       baseHeaders(res); res.statusCode = 404; return void res.end();

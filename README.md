@@ -1,6 +1,6 @@
 # Gayflo
 
-A cloud platform to build, preview and test iOS and Android apps from one codebase, in real time.
+A cloud platform to build, preview and test iOS and Android apps from one codebase, in real time. Gayflo is a **web application**: the preview runs in the phone's browser (and a share link can be added to the Home Screen). It is not published to any app store, and it does not build native apps (ADR-041).
 
 **Current state: Phases 0 to 4 are built. Phase 4 (docs site) is checked by its author only: nobody else has followed the pages yet.**
 

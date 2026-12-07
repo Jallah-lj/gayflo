@@ -8,7 +8,7 @@ Status: **built and checked by the author. NOT followed by anyone else. NOT foll
 2. **A "Verified" box on every page**: version, date, who followed it, result (`pass`, `partial`, `not-run`) and a note. Today every box says **the author (not a newcomer)**. None says `pass`.
 3. **The CLI reference is generated** from the program's help text (`npm run gen:cli-ref`). A test fails when the page and the program differ.
 4. **LAN mode** (`npm run dev -- --lan`) so a phone on the same Wi-Fi can open a share link. Only the preview server listens on the network. The page about it states plainly that the link is plain `http`.
-5. **A claims table**, `docs/phase-4/claims.md`: 58 claim ids, each with the evidence and a status.
+5. **A claims table**, `docs/phase-4/claims.md`: 60 claim ids, each with the evidence and a status.
 6. **Checks:** `npm run verify:docs` (links, code blocks, claims), `npm run docs-walk` (the quickstart and key-creation steps in a browser, with the pages' own words), `npm run lan-check` (9 checks), unit tests in `packages/docs/test`.
 7. **Fixes found by writing the pages:** a busy port gave a stack trace, now a plain message; two CLI help texts were wrong.
 
@@ -18,7 +18,7 @@ Status: **built and checked by the author. NOT followed by anyone else. NOT foll
 |---|---|---|
 | Types, lint, tests | `npm run typecheck`, `npm run lint`, `npm test` | clean; 25 files, **357** tests |
 | The CLI reference matches the program | `npm run gen:cli-ref -- --check` | `cli.md matches the CLI.` |
-| Links, code blocks and claims are consistent | `npm run verify:docs` | `verify:docs: 9 pages, 28 links, 18 code blocks, 11 commands run, 58 claims (ran 29, read 13, seen 3, unit 16, NOT VERIFIED 3)` |
+| Links, code blocks and claims are consistent | `npm run verify:docs` | `verify:docs: 9 pages, 28 links, 18 code blocks, 11 commands run, 60 claims (ran 31, read 13, seen 3, unit 16, NOT VERIFIED 5)` |
 | The pages' labels and numbers match the product | `npm run docs-walk` (needs the headless Chromium, Linux) | every step `ok`; screenshots in `e2e/out/docs-*.png` |
 | The phone path works from a phone-shaped browser | `npm run lan-check` | 9 checks pass |
 | Nothing else broke | `npm run e2e` | 38/38 |
@@ -29,7 +29,7 @@ Measured today (Linux, headless Chromium): edit to new text on screen 0.4 to 0.6
 ## What remains
 
 1. **The test that matters: someone other than the author follows each page, timed.** Use [tester-checklist.md](./tester-checklist.md). Quickstart target 15:00; above 20:00 the product is simplified before the docs are polished. **NOT DONE.**
-2. **A real iPhone and a real Android phone.** The phone steps (Camera, Safari or Chrome, rotation, dark mode, edges) are written from how phones usually behave. Claims PH-7 and PH-8 are `NOT VERIFIED`. (Q4b: which models?)
+2. **A real iPhone and a real Android phone.** The phone steps (Camera, Safari or Chrome, rotation, dark mode, edges) are written from how phones usually behave. Claims PH-7, PH-8 and PH-10 (Add to Home Screen) are `NOT VERIFIED`. (Q4b: which models?)
 3. **A real VS Code and a real assistant.** VS-4 is `NOT VERIFIED`; the assistant file locations come from vendor pages and were not tried in the products.
 4. **Windows and macOS.** The quickstart is written for all three and tested on Linux. The Windows firewall prompt is described, not seen.
 5. **The CI file has never run.** `.github/workflows/ci.yml` runs typecheck, lint, tests, the reference check and `verify:docs`. It does not run the browser checks.

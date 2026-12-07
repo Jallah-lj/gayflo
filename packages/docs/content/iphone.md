@@ -2,7 +2,7 @@
 title: Open it on an iPhone
 summary: Start LAN mode, make a share link, scan it with the iPhone camera, and test your app on the real screen.
 order: 2
-claims: PH-1, PH-2, PH-3, PH-4, PH-5, PH-6, PH-7
+claims: PH-1, PH-2, PH-3, PH-4, PH-5, PH-6, PH-7, PH-9, PH-10
 verified_version: 0.1.0
 verified_date: 2026-12-07
 verified_by: the author (not a newcomer)
@@ -68,7 +68,21 @@ Safari may not show a lock: the link is `http`, so that is expected.
 - **Switch to Dark.** In Settings, **Display & Brightness**, choose **Dark**. The app sees the phone's real colour scheme.
 - **Watch the edges.** The app is given the phone's real window size, so check that nothing sits under the Dynamic Island or the home indicator. The frame in the workbench uses estimated safe areas for most devices; this is how you find out whether they are right.
 
-## 5. Stop
+## 5. Put it on the Home Screen (optional)
+
+1. In Safari, tap the **Share** button, then **Add to Home Screen**.
+2. Open the new icon. The preview should open full screen, without Safari's address bar.
+
+This part has **not been tried on a real iPhone**. The computer side is checked: the page offers a manifest and an icon, and the browser accepts them. What the iPhone does with them is expected, not seen.
+
+What does not change:
+
+- The icon is only a shortcut to the link. When the link expires or you click **Turn off**, the icon opens **This link isn't available**. For a link with a password, the password is asked again after 12 hours.
+- The icon's address contains the link's secret. Anyone who can unlock your phone can open it. Delete the icon when you are done.
+- It works only while `npm run dev -- --lan` is running and the iPhone is on the same Wi-Fi.
+- The icon is named **Gayflo preview** whatever your project is called.
+
+## 6. Stop
 
 Click **Turn off** next to the link, then stop `npm run dev` with Ctrl+C and start it the normal way.
 
@@ -80,4 +94,4 @@ Click **Turn off** next to the link, then stop `npm run dev` with Ctrl+C and sta
 
 ## What this does not do
 
-The phone shows your app **in the browser**, not as an installed iOS app. Adding the page to the Home Screen has not been tried, so this page does not cover it. See [Limits](/docs/limits) for what that means.
+The phone shows your app **in the browser**, not as an installed iOS app. Installing it from an app store is not part of Gayflo: it is a web application. See [Limits](/docs/limits) for what that means.

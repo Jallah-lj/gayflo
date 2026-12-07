@@ -25,7 +25,7 @@ What that means:
 - Only plain colour-scheme media queries (`prefers-color-scheme: dark` and `light`) follow the simulated scheme.
 - Scrolling, touch feel, text rendering and performance on a real phone will differ. Open the app [on a real phone](/docs/iphone) for the parts that matter.
 
-There is **no installable app, no Expo Go link, no TestFlight or Play Store build** in this version.
+There is **no native app, no Expo Go link, no TestFlight or Play Store build**. Gayflo is a web application and is not published to a store. A share link can be put on a phone's home screen, but that is still the web page, and it stops working when the link does.
 
 ## What your code may import
 

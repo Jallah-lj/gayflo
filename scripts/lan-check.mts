@@ -90,6 +90,24 @@ try {
   ok('a phone-shaped browser opens the share link by the network address and the app renders');
   await page.screenshot({ path: join(process.cwd(), 'e2e/out/15-lan-phone.png') }).catch(() => {});
 
+  // Home screen (docs/iphone.md and android.md, "Put it on the home screen"): the page adds a manifest and an icon link, and the
+  // browser's own manifest parser accepts them. This proves the files are well formed. It does NOT prove a real phone offers
+  // "Add to Home Screen" or opens the app full screen: that is the owner's check (and over plain http, Android Chrome offers
+  // only a shortcut, not an installed app).
+  const cdp = await ctx.newCDPSession(page);
+  const man = await cdp.send('Page.getAppManifest') as { url?: string; errors: { message: string }[]; data?: string };
+  if (man.errors.length) fail(`the browser rejected the manifest: ${man.errors.map((e) => e.message).join('; ')}`);
+  const mj = JSON.parse(man.data ?? '{}') as { display?: string; start_url?: string; icons?: { src: string; sizes: string }[] };
+  if (mj.display !== 'standalone' || !mj.start_url?.includes(`/s/${share.token}`) || (mj.icons?.length ?? 0) < 2) fail(`unexpected manifest: ${man.data}`);
+  const touch = await page.evaluate(async () => {
+    const l = document.querySelector('link[rel="apple-touch-icon"]') as HTMLLinkElement | null;
+    if (!l) return 'no apple-touch-icon link';
+    const r = await fetch(l.href);
+    return `${r.status} ${r.headers.get('content-type')}`;
+  });
+  if (touch !== '200 image/png') fail(`apple-touch-icon: ${touch}`);
+  ok(`the browser accepts the share page's manifest (standalone, ${mj.icons!.length} icons) and the touch icon loads`);
+
   // docs/iphone.md and android.md: on a real phone the app is given the phone's own window size and colour scheme
   // (the simulation applies only inside the workbench). Here the "phone" is 393 px wide and set to dark.
   await call('PUT', `/v1/projects/${project.id}/files/App.tsx`, { content: "import { Text, View, useColorScheme, useWindowDimensions } from 'react-native';\nexport default function App() { const { width } = useWindowDimensions(); const s = useColorScheme(); return <View style={{ flex: 1, justifyContent: 'center' }}><Text>{'probe width=' + Math.round(width) + ' scheme=' + s}</Text></View>; }\n" });

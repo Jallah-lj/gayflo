@@ -36,6 +36,8 @@ None of these is a check by a newcomer following the page. That is the separate,
 | PH-6 | iphone, android | **Turn off** ends the link; **This link isn't available** is the page shown | `scripts/docs-walk.mts` (quickstart 8) | ran |
 | PH-7 | iphone | The steps on a real iPhone: Camera banner, Safari, Display & Brightness, Dynamic Island and home indicator | none | NOT VERIFIED |
 | PH-8 | android | The steps on a real Android phone: camera or Google Lens scan, Chrome "Not secure", auto-rotate, dark theme setting | none | NOT VERIFIED |
+| PH-9 | iphone, android | A share page offers a valid web manifest (full-screen mode) and PNG icons, only for a valid link; the browser's own parser accepts them; the HTML still holds no link secret | `apps/preview/test/preview.test.ts`, `scripts/lan-check.mts` | ran |
+| PH-10 | iphone, android | On a real phone, **Add to Home Screen** is offered and the icon opens the preview full screen (iPhone), or only as a shortcut over plain http (Android Chrome) | none | NOT VERIFIED |
 | AI-1 | ai-assistants | Local assistants work through the Gayflo MCP server; Claude on the web and ChatGPT cannot connect | `packages/mcp/test`, `docs/00-plan/09-decisions.md` | unit |
 | AI-2 | ai-assistants | **Connect tools**, **New key**, the named presets, **Which projects**, **Switches itself off after**, **Create key**, **Copy**, **I have saved it** | `scripts/docs-walk.mts` (ai-assistants 1) | ran |
 | AI-3 | ai-assistants | `npm link --workspace @gayflo/cli` makes `gayflo`, and `gayflo --version` prints `0.1.0` | `packages/cli/test/bin.test.ts` | unit |

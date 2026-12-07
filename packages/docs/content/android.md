@@ -2,7 +2,7 @@
 title: Open it on an Android phone
 summary: Start LAN mode, make a share link, scan it with the phone's camera, and test your app on the real screen.
 order: 3
-claims: PH-1, PH-2, PH-3, PH-4, PH-5, PH-6, PH-8
+claims: PH-1, PH-2, PH-3, PH-4, PH-5, PH-6, PH-8, PH-9, PH-10
 verified_version: 0.1.0
 verified_date: 2026-12-07
 verified_by: the author (not a newcomer)
@@ -68,7 +68,21 @@ Chrome may show **Not secure**: the link is `http`, so that is expected.
 - **Switch to Dark.** Turn on the phone's dark theme (in Settings, under Display; the exact place differs by maker). The app sees the phone's real colour scheme.
 - **Watch the edges.** The app is given the phone's real window size, so check that nothing sits under the camera cut-out or the gesture bar. The frame in the workbench uses estimated safe areas for most devices; this is how you find out whether they are right.
 
-## 5. Stop
+## 5. Put it on the Home screen (optional)
+
+1. In Chrome, open the menu (the three dots) and choose **Add to Home screen**. If Chrome offers **Install app**, that works too.
+2. Open the new icon.
+
+This part has **not been tried on a real Android phone**. The computer side is checked: the page offers a manifest and an icon, and the browser accepts them. What Chrome on the phone does is expected, not seen. In particular, Chrome normally installs a full-screen app only from an `https` address, and LAN links are plain `http`, so expect a shortcut that opens in a Chrome tab. A real install needs hosting, which Gayflo does not have yet.
+
+What does not change:
+
+- The icon is only a shortcut to the link. When the link expires or you click **Turn off**, the icon opens **This link isn't available**. For a link with a password, the password is asked again after 12 hours.
+- The icon's address contains the link's secret. Anyone who can unlock your phone can open it. Delete the icon when you are done.
+- It works only while `npm run dev -- --lan` is running and the phone is on the same Wi-Fi.
+- The icon is named **Gayflo preview** whatever your project is called.
+
+## 6. Stop
 
 Click **Turn off** next to the link, then stop `npm run dev` with Ctrl+C and start it the normal way.
 
@@ -80,4 +94,4 @@ Click **Turn off** next to the link, then stop `npm run dev` with Ctrl+C and sta
 
 ## What this does not do
 
-The phone shows your app **in the browser**, not as an installed Android app. Adding the page to the Home Screen has not been tried, so this page does not cover it. See [Limits](/docs/limits) for what that means.
+The phone shows your app **in the browser**, not as an installed Android app. Installing it from an app store is not part of Gayflo: it is a web application. See [Limits](/docs/limits) for what that means.
