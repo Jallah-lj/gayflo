@@ -21,7 +21,7 @@ const API = `http://127.0.0.1:${ports.api}`;
 const WEB = `http://localhost:${ports.web}`;
 const dataDir = mkdtempSync(join(tmpdir(), 'gayflo-bench-'));
 
-const stack: ChildProcess = spawn('npx', ['tsx', 'scripts/dev.mts'], {
+const stack: ChildProcess = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), 'scripts/dev.mts'], {
   env: { ...process.env, DATA_DIR: dataDir, WEB_PORT: String(ports.web), API_PORT: String(ports.api), PREVIEW_PORT: String(ports.preview), WEB_ORIGIN: WEB, PREVIEW_ORIGIN: `http://127.0.0.1:${ports.preview}`, API_WS_ORIGIN: `ws://127.0.0.1:${ports.api}` },
   stdio: 'ignore',
   detached: true,

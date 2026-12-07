@@ -14,7 +14,10 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, colo
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      {/* Browser extensions (password managers, translators, form fillers) add attributes to <body> before React loads.
+          That is not an app bug, so React is told not to warn about attributes on this one element. It does not
+          silence mismatches anywhere else in the tree. */}
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

@@ -29,14 +29,20 @@ export function Stage({ projectId, state, sim, onSim, attach, onFrameLoad }: {
   const [box, setBox] = useState({ w: 0, h: 0 });
   // Cookies are scoped to a HOST, not a port: localhost:3000 and localhost:4100 would share the session cookie.
   // So the guard compares hostnames, which also covers the identical-origin case.
-  const sameOrigin = typeof window !== 'undefined' && new URL(PREVIEW_ORIGIN).hostname === window.location.hostname;
+  // The browser's host name does not exist on the server, so the check runs after mount: the first client render matches
+  // the server HTML (no hydration mismatch), and nothing is requested or framed until the check says it is safe.
+  const [hostCheck, setHostCheck] = useState<'pending' | 'same' | 'ok'>('pending');
+  useEffect(() => {
+    setHostCheck(new URL(PREVIEW_ORIGIN).hostname === window.location.hostname ? 'same' : 'ok');
+  }, []);
+  const sameOrigin = hostCheck === 'same';
 
   useEffect(() => {
-    if (sameOrigin) return;
+    if (hostCheck !== 'ok') return;
     let live = true;
     api.stage(projectId).then((r) => live && setToken(r.token)).catch(() => live && setFailed(true));
     return () => { live = false; };
-  }, [projectId, sameOrigin, nonce]);
+  }, [projectId, hostCheck, nonce]);
 
   useEffect(() => {
     const el = area.current;

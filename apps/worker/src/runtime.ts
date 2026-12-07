@@ -64,7 +64,9 @@ export class ProcessRuntime implements WorkerRuntime {
 
     return new Promise((resolve) => {
       const child = spawn(process.execPath, [`--max-old-space-size=${heap}`, entry, MANIFEST_FILE], {
-        env: { NODE_ENV: 'production' }, // deliberately nothing else: no tokens, no DB URL, no PATH
+        // Deliberately nothing else: no tokens, no DB URL, no PATH. Windows alone also gets SystemRoot (a public OS directory,
+        // not a secret), because Windows programs started with a completely empty environment can fail to initialise.
+        env: { NODE_ENV: 'production', ...(process.platform === 'win32' && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
         stdio: ['pipe', 'pipe', 'ignore'],
       });
       const out: Buffer[] = [];
