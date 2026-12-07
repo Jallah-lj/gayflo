@@ -20,8 +20,10 @@ Phases run strictly in order; M2.5 is only started on explicit approval because 
 **BUILT:** docs 00–12 in `docs/00-plan/`.
 **VERIFY:** read 08 first; confirm or amend each assumption; answer blocking questions Q2–Q5.
 **REMAINS:** all product code.
-**RED:** nothing is built or tested. Package versions were checked to exist on npm but not run together.
-**Exit:** you accept or amend the plan.
+**RED:** nothing is built or tested. Package versions were checked to exist on npm but not run together. Device specs in doc 12 are unverified.
+**Answered:** Q4 (both phones, models pending), Q2 (undecided), Q3 (no domain), Q12 (no connectors).
+**Still open:** Q4b, **Q13 (blocks the Phase 1 phone demo)**, plus non-blocking Q1, Q5–Q11.
+**Exit:** you accept or amend the plan and answer Q13.
 
 ## M1 — Core preview
 **Scope:** monorepo scaffold (doc 11); API (auth, projects, files, builds, share links); PGlite + Drizzle schema; worker (process runtime + startup guard R-03); esbuild web bundler with RN-web alias and allow-list; WS hub; Next.js workbench with CodeMirror 6 editor, file tree, stage iframe; share viewer page; three templates; design tokens applied.

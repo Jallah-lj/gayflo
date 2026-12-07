@@ -1,6 +1,6 @@
 # Gayflo — Phase 0 plan
 
-**Status:** complete, awaiting sign-off (see [08-assumptions-and-questions.md](./08-assumptions-and-questions.md))
+**Status:** complete, awaiting sign-off and an answer to **Q13** (see [08-assumptions-and-questions.md](./08-assumptions-and-questions.md))
 **Branch:** `arena/7747a2aa-gayflo` (base `c60b515`)
 **Phase in progress:** 0 — Plan. No product code is written until this phase's checkpoint is accepted.
 

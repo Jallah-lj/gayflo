@@ -10,6 +10,31 @@ Nothing in Phase 1+ that depends on a BLOCKING question starts until it is answe
 
 ---
 
+## Answers received (2026-12-07)
+
+| Q | Answer | Effect on the plan |
+|---|---|---|
+| Q4 | Owner has **both an iPhone and an Android phone** (models and OS versions **not yet given**) | Real-device gate is possible. New question **Q4b**: exact models and OS versions, so the run log can name them. Until then the device column stays `NOT RUN`. |
+| Q2 | **Undecided** | Public launch stays **PAUSED**. Phases 1–4 run on the `process` runtime, invite-only. ADR-004 and R-03 stand unchanged. |
+| Q3 | **No domain yet** | Public share links stay **PAUSED**. Phase 1 runs on local origins only. See conflict **Q13** below. |
+| Q12 | **No** — keep everything in the repo | Supabase, Linear, Notion and Google Docs are not used. ADR-005 is confirmed (Postgres via Drizzle, PGlite locally). |
+
+### New questions raised by these answers
+
+| ID | Question | Why it matters | Blocks | Default |
+|---|---|---|---|---|
+| Q4b | Exact iPhone and Android models and OS versions? | Run logs and the device catalogue (doc 12) must name real devices | The first real-device sign-off | None; the column stays `NOT RUN` |
+| **Q13** | **How should a phone reach the share link in Phase 1, with no domain?** Goal 2 asks for a link viewable on iOS and Android, but `localhost` is unreachable from a phone. | This is a conflict between the answer to Q3 and the Phase 1 goal. It decides where `gayflo dev` and the preview server bind. | **Phase 1 phone demo (BLOCKING)** | See options below |
+
+**Q13 options (not chosen yet):**
+- **(a) Same-Wi-Fi LAN mode.** The preview server binds to the LAN only after an explicit flag and warning (T-22). The phone opens `http://<laptop-ip>:<port>/…`. It needs no domain, but both devices must be on the same network. Per-project subdomains don't exist, so isolation falls back to per-project *ports*, which is weaker than ADR-008.
+- **(b) Use the sandbox's own preview host** (`https://<port>-<sandbox>.e2b.app`) for demos. It is reachable from a phone, but it is not a domain you control and not a production design. It would be labelled dev-only.
+- **(c) Wait for Q3.**
+
+I recommend **(a) for local use plus (b) for demos**. Both are dev-only. Neither changes the production design (ADR-008), and the plan never claims public sharing works.
+
+---
+
 ## Part A — Open questions
 
 | ID | Question | Why it matters | Blocks | Default if unanswered |
@@ -61,9 +86,10 @@ Nothing in Phase 1+ that depends on a BLOCKING question starts until it is answe
 
 | Branch of work | Status | Waiting on |
 |---|---|---|
-| Public sharing on the internet | **PAUSED** | Q3 |
-| Public multi-tenant launch | **PAUSED** | Q2 |
-| Real-device sign-off | **PAUSED** | Q4 |
+| Public sharing on the internet | **PAUSED** | Q3 (answered: no domain yet) |
+| Public multi-tenant launch | **PAUSED** | Q2 (answered: undecided) |
+| Real-device sign-off | **READY once Q4b answered** | Q4b |
 | Store builds / signing | **PAUSED** | Q5, Q6 |
-| Use of Supabase / Linear / Notion / Google Docs | **NOT STARTED** | Q12 |
-| Phase 1 local, invite-only core preview | **READY** after sign-off of this plan | — |
+| Use of Supabase / Linear / Notion / Google Docs | **DECLINED by owner** | — |
+| Phase 1 phone demo (link reachable from a phone) | **PAUSED** | Q13 |
+| Phase 1 local, invite-only core preview (editor, build, live reload in desktop browser) | **READY** after sign-off of this plan | — |
