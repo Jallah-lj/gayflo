@@ -3,16 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/app.ts" },
+  "exports": {
+    ".": "./src/app.ts"
+  },
   "dependencies": {
     "@gayflo/bundler": "*",
     "@gayflo/core": "*",
     "@gayflo/db": "*",
+    "@gayflo/devices": "*",
     "@gayflo/storage": "*",
     "@gayflo/templates": "*",
     "@gayflo/worker": "*",
     "fastify": "5.12.8",
     "ws": "8.23.1"
   },
-  "devDependencies": { "@types/ws": "^8.5.0" }
+  "devDependencies": {
+    "@types/ws": "^8.5.0"
+  }
 }

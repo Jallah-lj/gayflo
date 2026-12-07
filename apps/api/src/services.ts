@@ -1,8 +1,8 @@
 import {
   FILE_LIMITS, LOGIN, SESSION, badRequest, forbidden, notFound, randomSecret, safeEqual, sha256, sha256Hex, sixDigitCode, tooMany,
-  unauthorized, uuidv7, normalizePath, authorize, AppError, type Actor, type Diagnostic, type ProjectState, type PublishInfo, type TemplateId, type BuildStatus,
+  unauthorized, uuidv7, normalizePath, decide, AppError, CHANGES, type Actor, type Diagnostic, type ProjectState, type PublishInfo, type TemplateId, type BuildStatus,
 } from '@gayflo/core';
-import { and, asc, desc, eq, isNull, schema, sql, type Db } from '@gayflo/db';
+import { and, asc, desc, eq, inArray, isNull, schema, sql, type Db } from '@gayflo/db';
 import { bundleKey, type ObjectStore } from '@gayflo/storage';
 import { TOOLCHAIN_VERSION } from '@gayflo/bundler';
 import { loadTemplate } from '@gayflo/templates';
@@ -11,7 +11,10 @@ import type { Hub } from './hub.ts';
 import { RateLimiter, hashPassword, ipPrefix, verifyPassword } from './util.ts';
 import type { Config } from './config.ts';
 
-const { users, sessions, loginChallenges, projects, projectFiles, revisions, builds, shareLinks, auditEvents } = schema;
+const { users, sessions, loginChallenges, projects, projectFiles, revisions, builds, shareLinks, auditEvents, changeLog } = schema;
+
+/** Extra audit detail for token actors, so the activity list can say WHICH token did it. */
+export const who = (a: Actor): Record<string, unknown> => (a.kind === 'token' ? { tokenId: a.tokenId } : {});
 
 export interface Deps {
   db: Db;
@@ -142,19 +145,39 @@ export class ProjectService {
   ) {}
 
   /** 404 for both "missing" and "not yours": a stranger must not learn which project ids exist. */
-  async load(actor: Actor | null, projectId: string, action: Parameters<typeof authorize>[1]) {
+  async load(actor: Actor | null, projectId: string, action: Parameters<typeof decide>[1]) {
     if (!actor) throw unauthorized();
     if (!/^[0-9a-f-]{36}$/.test(projectId)) throw notFound('Project not found');
     const [p] = await this.d.db.select().from(projects).where(and(eq(projects.id, projectId), isNull(projects.deletedAt))).limit(1);
-    if (!p || !authorize(actor, action, { ownerId: p.ownerId, projectId: p.id })) throw notFound('Project not found');
+    if (!p) throw notFound('Project not found');
+    const d = decide(actor, action, { ownerId: p.ownerId, projectId: p.id });
+    if (!d.ok) {
+      // A token that is allowed the project but lacks the scope is told exactly which scope, so an agent can explain it.
+      if (d.reason === 'insufficient_scope') throw new AppError(403, 'insufficient_scope', `This token cannot do that. It needs the "${d.required.join('" or "')}" scope.`);
+      if (d.reason === 'not_allowed' && actor.kind === 'token') throw new AppError(403, 'token_not_allowed', 'API tokens cannot do this. It needs a signed-in session.');
+      throw notFound('Project not found');
+    }
     return p;
   }
 
-  async list(userId: string) {
+  /** The project list for whoever is asking. A token sees only the projects it was given. */
+  async listFor(actor: Actor) {
+    const d = decide(actor, 'project.list');
+    if (!d.ok) {
+      if (d.reason === 'insufficient_scope') throw new AppError(403, 'insufficient_scope', `This token cannot do that. It needs the "${d.required.join('" or "')}" scope.`);
+      throw unauthorized();
+    }
+    if (actor.kind === 'session') return this.list(actor.userId);
+    if (actor.kind === 'token') return this.list(actor.userId, actor.projectIds);
+    throw unauthorized();
+  }
+
+  async list(userId: string, only: readonly string[] | 'all' = 'all') {
+    if (only !== 'all' && only.length === 0) return [];
     const rows = await this.d.db
       .select()
       .from(projects)
-      .where(and(eq(projects.ownerId, userId), isNull(projects.deletedAt)))
+      .where(and(eq(projects.ownerId, userId), isNull(projects.deletedAt), only === 'all' ? undefined : inArray(projects.id, [...only])))
       .orderBy(desc(projects.updatedAt));
     const out = [];
     for (const p of rows) {
@@ -241,12 +264,14 @@ export class ProjectService {
         .insert(projectFiles)
         .values({ projectId: p.id, path: n.path, content, size, sha256: hash })
         .onConflictDoUpdate({ target: [projectFiles.projectId, projectFiles.path], set: { content, size, sha256: hash, updatedAt: new Date() } });
-      return this.bump(tx, p.id, total, actor, same ? `Edited ${n.path}` : `Created ${n.path}`);
+      const rev = await this.bump(tx, p.id, total, actor, same ? `Edited ${n.path}` : `Created ${n.path}`);
+      return { rev, before: same ? { exists: true as const, content: same.content } : { exists: false as const, content: null }, hash };
     });
     if (rev === null) return { rev: p.headRev, unchanged: true };
-    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'file.write', projectId: p.id, meta: { path: n.path, bytes: size }, ip });
+    if (actor.kind === 'token') await this.recordChange(p.id, actor.tokenId, rev.rev, 'write', n.path, null, rev.before, rev.hash);
+    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'file.write', projectId: p.id, meta: { path: n.path, bytes: size, ...who(actor) }, ip });
     this.builds.schedule(p.id);
-    return { rev, unchanged: false };
+    return { rev: rev.rev, unchanged: false };
   }
 
   async deleteFile(actor: Actor, projectId: string, rawPath: string, ip: string) {
@@ -254,13 +279,15 @@ export class ProjectService {
     const n = normalizePath(rawPath);
     if (!n.ok) throw badRequest(n.reason, 'bad_path');
     const rev = await this.d.db.transaction(async (tx) => {
-      const gone = await tx.delete(projectFiles).where(and(eq(projectFiles.projectId, p.id), eq(projectFiles.path, n.path))).returning({ size: projectFiles.size });
+      const gone = await tx.delete(projectFiles).where(and(eq(projectFiles.projectId, p.id), eq(projectFiles.path, n.path))).returning({ size: projectFiles.size, content: projectFiles.content });
       if (!gone.length) throw notFound('File not found');
-      return this.bump(tx, p.id, p.bytesTotal - gone[0]!.size, actor, `Deleted ${n.path}`);
+      const rev = await this.bump(tx, p.id, p.bytesTotal - gone[0]!.size, actor, `Deleted ${n.path}`);
+      return { rev, content: gone[0]!.content };
     });
-    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'file.delete', projectId: p.id, meta: { path: n.path }, ip });
+    if (actor.kind === 'token') await this.recordChange(p.id, actor.tokenId, rev.rev, 'delete', n.path, null, { exists: true, content: rev.content }, null);
+    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'file.delete', projectId: p.id, meta: { path: n.path, ...who(actor) }, ip });
     this.builds.schedule(p.id);
-    return { rev };
+    return { rev: rev.rev };
   }
 
   async renameFile(actor: Actor, projectId: string, from: string, to: string, ip: string) {
@@ -277,9 +304,61 @@ export class ProjectService {
       await tx.update(projectFiles).set({ path: b.path, updatedAt: new Date() }).where(and(eq(projectFiles.projectId, p.id), eq(projectFiles.path, a.path)));
       return this.bump(tx, p.id, p.bytesTotal, actor, `Renamed ${a.path} to ${b.path}`);
     });
-    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'file.rename', projectId: p.id, meta: { from: a.path, to: b.path }, ip });
+    if (actor.kind === 'token') await this.recordChange(p.id, actor.tokenId, rev, 'rename', a.path, b.path, { exists: true, content: null }, null);
+    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'file.rename', projectId: p.id, meta: { from: a.path, to: b.path, ...who(actor) }, ip });
     this.builds.schedule(p.id);
     return { rev };
+  }
+
+  /** What a token just did, plus what is needed to put it back (T-30 mitigation 5). Bounded by count and age. */
+  private async recordChange(
+    projectId: string, tokenId: string, rev: number, op: 'write' | 'delete' | 'rename', path: string, toPath: string | null,
+    before: { exists: boolean; content: string | null }, afterSha: string | null,
+  ) {
+    const keepBefore = before.exists && before.content !== null && Buffer.byteLength(before.content) <= CHANGES.beforeMaxBytes;
+    const revertable = op === 'rename' || !before.exists || keepBefore;
+    await this.d.db.insert(changeLog).values({
+      id: uuidv7(), projectId, tokenId, rev, op, path, toPath, beforeExists: before.exists, beforeContent: keepBefore ? before.content : null, afterSha, revertable,
+    });
+    await this.d.db.execute(sql`delete from change_log where project_id = ${projectId} and (created_at < now() - make_interval(days => ${CHANGES.keepDays})
+      or id not in (select id from change_log where project_id = ${projectId} order by created_at desc, id desc limit ${CHANGES.keep}))`);
+  }
+
+  private async getFile(projectId: string, path: string) {
+    const [f] = await this.d.db.select().from(projectFiles).where(and(eq(projectFiles.projectId, projectId), eq(projectFiles.path, path))).limit(1);
+    return f ?? null;
+  }
+
+  /**
+   * Put a token's change back. Session only (the person decides). It refuses rather than lose a newer edit:
+   * if the file was changed after the token's change, the owner must look first.
+   */
+  async revertChange(actor: Actor, projectId: string, changeId: string, ip: string) {
+    const p = await this.load(actor, projectId, 'change.revert');
+    if (!/^[0-9a-f-]{36}$/.test(changeId)) throw notFound('Change not found');
+    const [c] = await this.d.db.select().from(changeLog).where(and(eq(changeLog.id, changeId), eq(changeLog.projectId, p.id))).limit(1);
+    if (!c) throw notFound('Change not found');
+    if (c.revertedAt) throw new AppError(409, 'already_reverted', 'This change was already reverted.');
+    if (!c.revertable) throw new AppError(409, 'not_revertable', 'The earlier content of this file was too large to keep, so this change cannot be reverted automatically.');
+    const person: Actor = { kind: 'session', userId: p.ownerId };
+    const newer = new AppError(409, 'changed_since', 'The file was edited or replaced after this change, so reverting it would lose that newer work. Open the file and decide.');
+    const cur = await this.getFile(p.id, c.path);
+    if (c.op === 'write') {
+      if (!cur || cur.sha256 !== c.afterSha) throw newer;
+      if (c.beforeExists) await this.writeFile(person, p.id, c.path, c.beforeContent ?? '', ip);
+      else await this.deleteFile(person, p.id, c.path, ip);
+    } else if (c.op === 'delete') {
+      if (cur) throw newer;
+      await this.writeFile(person, p.id, c.path, c.beforeContent ?? '', ip);
+    } else {
+      const moved = c.toPath ? await this.getFile(p.id, c.toPath) : null;
+      if (!moved || cur) throw newer;
+      await this.renameFile(person, p.id, c.toPath!, c.path, ip);
+    }
+    await this.d.db.update(changeLog).set({ revertedAt: new Date() }).where(eq(changeLog.id, c.id));
+    await audit(this.d.db, { userId: p.ownerId, actorKind: 'session', action: 'change.revert', projectId: p.id, meta: { changeId: c.id, tokenId: c.tokenId, path: c.path, op: c.op }, ip });
+    const [fresh] = await this.d.db.select({ headRev: projects.headRev }).from(projects).where(eq(projects.id, p.id));
+    return { ok: true, rev: fresh!.headRev };
   }
 
   private async bump(tx: Pick<Db, 'update' | 'insert'>, projectId: string, bytesTotal: number, actor: Actor, summary: string): Promise<number> {
@@ -289,7 +368,8 @@ export class ProjectService {
       .where(eq(projects.id, projectId))
       .returning({ headRev: projects.headRev });
     await tx.insert(revisions).values({
-      id: uuidv7(), projectId, n: row!.headRev, authorKind: actor.kind === 'session' ? 'user' : 'system', authorId: actor.kind === 'session' ? actor.userId : null, summary,
+      id: uuidv7(), projectId, n: row!.headRev, authorKind: actor.kind === 'session' ? 'user' : actor.kind === 'token' ? 'token' : 'system',
+      authorId: actor.kind === 'session' ? actor.userId : actor.kind === 'token' ? actor.tokenId : null, summary,
     });
     return row!.headRev;
   }
@@ -426,7 +506,7 @@ export class ShareService {
       expiresAt: o.expiresInSeconds ? new Date(Date.now() + o.expiresInSeconds * 1000) : null,
       createdBy: p.ownerId,
     });
-    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'share.create', projectId: p.id, meta: { id, expires: !!o.expiresInSeconds, password: !!o.password }, ip });
+    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'share.create', projectId: p.id, meta: { id, expires: !!o.expiresInSeconds, password: !!o.password, ...who(actor) }, ip });
     return { id, token };
   }
 
@@ -459,7 +539,7 @@ export class ShareService {
       .returning({ tokenHash: shareLinks.tokenHash });
     if (!row) throw notFound('Share link not found');
     this.d.hub.emitRevoked(p.id, row.tokenHash);
-    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'share.revoke', projectId: p.id, meta: { id: shareId }, ip });
+    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'share.revoke', projectId: p.id, meta: { id: shareId, ...who(actor) }, ip });
   }
 
   /**
