@@ -1,34 +1,38 @@
 # 12 — Device and browser matrix
 
-> **Status: UNVERIFIED.** The sizes below are from my recollection of Apple/Google published specs. Apple and Google hosts are **not reachable** from this environment, so I could not check them (A13). They also may be out of date: today is 2026-12-07 and newer phones may exist that I don't know about. **Before M2 ships, a human or a networked session must verify every row against vendor documentation and record the link and date.** Until then the UI must not present these as authoritative.
+> **Status (2026-12-07, updated in Phase 2).** The catalogue is no longer from memory: the lineup was checked against news and the makers' spec pages on 2026-12-07, and the code (`packages/devices/src/catalogue.ts`) records a **provenance level and check date for every fact**. What is *not* verified is stated per row below. The table in section 1 is generated from the catalogue, so it cannot drift from the code.
 
-## 1. Candidate frame catalogue (logical points / dp, portrait)
+## 1. Frame catalogue (portrait; logical points / dp)
 
-| Device | Width × Height | Safe area top / bottom (portrait) | Shape | Verified? |
-|---|---|---|---|---|
-| iPhone 16 | 393 × 852 | 59 / 34 | Dynamic Island | NO |
-| iPhone 16 Plus | 430 × 932 | 59 / 34 | Dynamic Island | NO |
-| iPhone 16 Pro | 402 × 874 | 62 / 34 | Dynamic Island | NO |
-| iPhone 16 Pro Max | 440 × 956 | 62 / 34 | Dynamic Island | NO |
-| iPhone 17 / 17 Pro | 402 × 874 | 62 / 34 | Dynamic Island | NO |
-| iPhone 17 Pro Max | 440 × 956 | 62 / 34 | Dynamic Island | NO |
-| iPhone Air | 420 × 912 | 62 / 34 | Dynamic Island | NO |
-| iPhone SE (3rd gen) | 375 × 667 | 20 / 0 | Home button | NO |
-| Pixel 9 | 412 × 923 | ≈ 48 / 24 (gesture bar) | Centre punch-hole | NO |
-| Pixel 9 Pro XL | 448 × 998 | ≈ 48 / 24 | Centre punch-hole | NO |
-| Galaxy S25 | 360 × 780 | ≈ 36 / 24 | Centre punch-hole | NO |
-| Galaxy S25 Ultra | 412 × 891 | ≈ 36 / 24 | Centre punch-hole | NO |
-| Small Android baseline | 360 × 640 | 24 / 0 | none | NO |
+Levels: **vendor** = read on the maker's own spec page; **derived** = computed from vendor facts (pixels ÷ scale); **secondary** = independent developer reference; **estimate** = our guess, shown as such in the UI. Insets columns: portrait top / bottom · landscape top / right / bottom / left.
 
-**Landscape:** swap width/height; iPhone safe area becomes ≈ 0 top / 21 bottom with ≈ 59–62 left/right insets for Dynamic Island models. Also unverified.
+| Device | Native pixels | Source | Logical size | Scale source | Insets | Insets source | Cutout |
+|---|---|---|---|---|---|---|---|
+| iPhone 17e | 1170 × 2532 px @ 460 ppi | [vendor](https://www.apple.com/iphone-17e/specs/) | 390 × 844 pt @3x | derived | 47 / 34 · 0 / 47 / 21 / 47 | estimate | notch |
+| iPhone 17 | 1206 × 2622 px @ 460 ppi | [vendor](https://www.apple.com/iphone-17/specs/) | 402 × 874 pt @3x | derived | 62 / 34 · 20 / 62 / 20 / 62 | [secondary](https://useyourloaf.com/blog/iphone-17-screen-sizes/) | dynamic-island |
+| iPhone Air | 1260 × 2736 px @ 460 ppi | [vendor](https://www.apple.com/iphone-air/specs/) | 420 × 912 pt @3x | derived | 62 / 34 · 20 / 62 / 20 / 62 | [estimate](https://useyourloaf.com/blog/iphone-17-screen-sizes/) | dynamic-island |
+| iPhone 18 Pro | 1206 × 2622 px @ 460 ppi | [vendor](https://www.apple.com/iphone-18-pro/specs/) | 402 × 874 pt @3x | derived | 62 / 34 · 20 / 62 / 20 / 62 | estimate | dynamic-island |
+| iPhone 18 Pro Max | 1320 × 2868 px @ 460 ppi | [vendor](https://www.apple.com/iphone-18-pro/specs/) | 440 × 956 pt @3x | derived | 62 / 34 · 20 / 62 / 20 / 62 | estimate | dynamic-island |
+| Pixel 11 | 1080 × 2424 px @ 422 ppi | [vendor](https://store.google.com/product/pixel_11_specs) | 412 × 924 dp @2.625x | estimate | 40 / 24 · 24 / 0 / 24 / 40 | estimate | punch-hole |
+| Pixel 11 Pro | 1280 × 2856 px @ 495 ppi | [vendor](https://store.google.com/us/product/pixel_11_pro_specs) | 410 × 914 dp @3.125x | estimate | 40 / 24 · 24 / 0 / 24 / 40 | estimate | punch-hole |
+| Pixel 11 Pro XL | 1344 × 2992 px @ 486 ppi | [vendor](https://store.google.com/us/product/pixel_11_pro_specs) | 448 × 997 dp @3x | estimate | 40 / 24 · 24 / 0 / 24 / 40 | estimate | punch-hole |
+| Galaxy S26 | 1080 × 2340 px | [vendor](https://www.samsung.com/latin_en/smartphones/galaxy-s26/specs/) | 360 × 780 dp @3x | derived | 36 / 24 · 24 / 0 / 24 / 36 | estimate | punch-hole |
+| Galaxy S26 Ultra | 1440 × 3120 px | secondary | 412 × 891 dp @3.5x | estimate | 36 / 24 · 24 / 0 / 24 / 36 | estimate | punch-hole |
 
-Gaps I know about: no foldables or tablets in v1 (non-goal); no iPhone/Pixel/Galaxy models released after my knowledge — **ask the owner for the current flagship list** (Q4).
+What is solid and what is not:
+- **Solid (vendor):** native pixel counts for every phone except the Galaxy S26 Ultra (second-hand only: the Samsung page could not be fetched).
+- **Derived:** iPhone logical sizes (vendor pixels ÷ 3). Android logical sizes come from reviewer and DevTools lists and agree with pixels ÷ scale to within rounding (a unit test checks this), but the *scale itself* is an estimate because Android density is user-adjustable.
+- **Secondary:** safe-area insets for the iPhone 17 only. Landscape for Dynamic Island iPhones is top 20 / bottom 20 / sides 62 (Use Your Loaf, measured in Xcode). **This corrects the earlier version of this document**, which said ≈ 0 top / 21 bottom.
+- **Estimate:** insets for the iPhone 17e (notch; copied from the same-sized notch iPhones), iPhone Air, iPhone 18 Pro and Pro Max (smaller island reported; insets copied from the 17), and **all Android insets** (Android publishes none). Bezel, cutout and corner geometry are always drawn approximately.
+- **Not in the catalogue, on purpose:** foldables (iPhone Duo, Pixel 11 Pro Fold: non-goal, Q15), tablets, and the rumoured iPhone 18 / 18e (not released). The iPhone SE (3rd gen) is gone from the current lineup; the 17e replaces it. Pixel 10a is on sale but has no spec page fetched, so it is not included yet.
+- Landscape rotation draws the cutout on the left; the simulated Android landscape insets assume that side.
 
-## 2. Verification procedure for the catalogue (M2 task)
-1. For each iPhone, check Apple's *Human Interface Guidelines → Layout → Specifications* and the *Tech Specs* page; record logical points and safe-area insets.
-2. For each Android device, check Google/Samsung spec pages (resolution + density → dp) and measure insets on a real device or the Android Studio device definition.
-3. Commit to `packages/devices/catalogue.json` with `source` URL and `checkedOn` fields; a test refuses entries without them.
-4. UI shows a small `Specs checked <date>` link per device.
+**Closing the gap:** a measurement from a real phone (`env(safe-area-inset-*)` and `window.innerWidth/innerHeight/devicePixelRatio` on the share link) upgrades a row to **measured**. That needs the phones named in Q4b.
+
+## 2. How the catalogue is protected
+1. `packages/devices/test/catalogue.test.ts` fails if a fact has no `checkedOn` date, if a `vendor` fact does not cite a URL on `apple.com`, `store.google.com` or `samsung.com`, if frame geometry or insets are labelled `vendor`, if logical size is not pixels ÷ scale within rounding, or if the frame-size snapshot changes without a deliberate edit.
+2. The Stage shows `About these numbers · weakest source: <level>` with each source and date, so the UI never presents an estimate as authoritative.
+3. The e2e run selects every device in both orientations and checks that the *app itself* measures the catalogue's size, insets, pixel ratio and colour scheme.
 
 ## 3. Release test script (per release; blocks "tested on device" claims)
 

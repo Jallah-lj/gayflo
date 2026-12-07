@@ -1,5 +1,7 @@
 # Phase 2 — Device simulation: plan (written before building)
 
+> **Status: executed.** Results, deviations and what remains are in [README.md](./README.md). Two changes from this plan: the catalogue is a typed TypeScript module instead of `catalogue.json`, and the Galaxy S26+ and Pixel 10a were left out (no vendor page fetched).
+
 Scope is RF-10 to RF-16 (`docs/00-plan/01-requirements.md`) and milestone M2. Nothing from Phase 3 (tokens, MCP, CLI, VS Code) is started.
 
 ## 1. What I verified first (2026-12-07)

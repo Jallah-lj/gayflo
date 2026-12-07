@@ -404,6 +404,31 @@ async function main() {
     return `${exp.console.length} console rows, ${net.length} requests exported; no credential values in the file`;
   });
 
+  await step('hostile app: HTML in logs stays text, and forged bridge messages (to the shell and to the workbench) are ignored', async () => {
+    const title0 = await page.title();
+    const forged = [
+      "    const env = { colorScheme: 'dark', scale: 1.5, insets: { top: 150, right: 0, bottom: 150, left: 0 } };",
+      "    const evs = [{ k: 'console', ts: 1, level: 'error', text: 'FORGED-EVENT' }];",
+      "    window.top!.postMessage({ gfw: 1, type: 'events', events: evs, dropped: 0, gen: 1 }, '*');",
+      "    window.top!.postMessage({ gfw: 1, type: 'ready' }, '*');",
+      "    window.top!.postMessage({ gfw: 1, type: 'env', env }, '*');",
+      "    window.parent.postMessage({ gfw: 1, type: 'hello' }, '*');",
+      "    window.parent.postMessage({ gfw: 1, type: 'env', env }, '*');",
+      "    window.parent.postMessage({ gf: 1, type: 'env', env }, '*');",
+      "    console.log('probe: <img src=x onerror=\"document.title=1\"> <script>document.title=2</script>');",
+    ].join('\n');
+    await editorSet(PROBE_ENV.replace('function Probe() {', `function Probe() {\n  React.useEffect(() => {\n${forged}\n  }, []);`));
+    const r = resolveEnvironment(DEVICES.find((d) => d.id === 'iphone-17')!, 'portrait', 'light');
+    await waitProbe(r);
+    const panel = page.getByTestId('log-panel');
+    await panel.getByText(/probe: <img src=x onerror="document.title=1"> <script>document\.title=2<\/script>/).waitFor({ timeout: 8000 });
+    await page.waitForTimeout(800); // give a forged message every chance to land
+    if ((await panel.getByText('FORGED-EVENT').count()) !== 0) throw new Error('forged event reached the console panel');
+    if ((await panel.locator('img, script').count()) !== 0) throw new Error('log text was rendered as HTML');
+    if ((await page.title()) !== title0) throw new Error(`document title changed to "${await page.title()}": markup in a log executed`);
+    await waitProbe(r); // still the iPhone 17: the forged environment changed nothing
+  });
+
   await step('a foreign site cannot frame the preview (so it cannot reach the workbench handshake)', async () => {
     // needs a share link to try: create one, open a page on ANOTHER origin that frames it
     await page.getByRole('button', { name: 'Share' }).click();

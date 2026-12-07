@@ -93,6 +93,16 @@ Boundaries: **(B1)** internet↔API; **(B2)** API↔worker; **(B3)** preview ori
 | T-33 | Over-broad token granted by default | Wizard defaults to **one project, read+write+logs, 7-day expiry**; "all projects" requires an explicit toggle |
 | T-34 | MCP HTTP transport exposed without auth | Bearer required; no anonymous tools; stdio mode inherits CLI credentials only |
 
+## 5b. Added in Phase 2 (device simulation, logs)
+
+| ID | Threat | Category | Boundary | Controls | Test |
+|---|---|---|---|---|---|
+| T-35 | Hostile app forges bridge messages: fake log events to the workbench, a fake `env` to the shell, a fake handshake | S/T | app frame → shell → workbench | Shell accepts workbench messages only from `parent` with an allow-listed origin; workbench accepts only its own iframe at the preview origin; the app frame accepts `env` only from its parent; messages are rebuilt field by field | e2e "hostile app… forged bridge messages"; preview + devices unit tests |
+| T-36 | Credentials or personal data in captured requests end up in an exported file or on screen | I | app frame → workbench → file | Credential header values redacted by name in the app frame and again in the shell; bodies cut at 2 KB; share viewers never receive logs; export is a user action | e2e export test (no `SECRET-` value in the file); `sanitizeEvents` tests |
+| T-37 | Log flood or huge payload freezes the workbench (T-14) | D | app frame → workbench | 2,000 events/s cap, 200 per batch, string and body caps, ring buffers, 5 repaints/s, 300 DOM rows | e2e floods at 1,000/s and 5,000/s with timer-lateness measured |
+| T-38 | Markup in a log line or URL runs in the workbench (XSS) | T/E | app frame → workbench | Rows are React text nodes; CSP `script-src` still applies | e2e: `<img onerror>` and `<script>` payloads stay text, page title unchanged |
+| T-39 | A foreign site frames a stage or share page to talk to the handshake | S | browser | CSP `frame-ancestors` limited to the platform origin; handshake allow-list uses the same origins | e2e: a page on another origin cannot frame the share link |
+
 ## 6. Residual risks accepted for Phases 1–4
 1. `process` worker runtime is not a hostile-code boundary (A4) — mitigated by invite-only access and by the fact that bundling doesn't execute user code.
 2. No DDoS protection beyond rate limiting until G5.

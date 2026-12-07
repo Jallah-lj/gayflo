@@ -79,3 +79,22 @@ Format: **Decision · Reason · Rejected alternatives · Consequences · Reverse
 
 ### ADR-025 — Editor autosave debounce is 150 ms (`EDITOR.saveDebounceMs`)
 **Reason:** with 350 ms the measured NFR-01 p50 was 642 ms (target 600), so it was a miss; at 150 ms it is 437 ms. The constant is shared by the editor and the benchmark so they cannot drift. **Cost:** more PUTs while typing; build coalescing bounds server work, but there is **no per-user write rate limit yet** (Phase 5 gate).
+
+### ADR-026 — Device simulation is a pure function of (device, orientation, scheme)
+**Reason:** `resolveEnvironment` in `packages/devices` returns the frame size, injected environment and weakest-source label from one selection, so the frame, the app and the tests cannot disagree. The app frame is laid out at the device's **logical** size and scaled with a CSS transform, so `Dimensions`, media queries and flex behave as on the phone; only the on-screen magnification changes. **Cost:** a very small stage shows a small phone (scale floor 0.1).
+
+### ADR-027 — Every catalogue fact carries a provenance level and a check date
+**Reason:** doc 12 was written from memory and was stale; the makers' pages give pixel counts but not logical sizes or insets. Levels `vendor` / `derived` / `secondary` / `estimate`, a test that refuses unsourced or mislabelled facts, and a UI line showing the weakest level keep an estimate from passing as a spec. The catalogue is a typed TypeScript module, not JSON (amends doc 12 §2): the compiler checks its shape. **Open:** insets stay unmeasured until Q4b.
+
+### ADR-028 — The app frame is told about the device by `postMessage`, and is patched before the app loads
+**Reason:** the frame keeps its opaque origin (ADR-017 sandbox), so nothing can reach into it. A script compiled from `apps/preview/src/appframe.client.ts` runs first and (a) answers `matchMedia('(prefers-color-scheme: …)')` and `devicePixelRatio` for the simulated device, firing `change` so react-native-web's `Appearance` updates live, (b) holds an insets store read by our `react-native-safe-area-context` and `SafeAreaView` (vendor bundle, toolchain `gf2`), (c) captures logs. Rotation and appearance changes apply **without reloading the app**. **Limit:** only the simple queries `(prefers-color-scheme: dark|light)` are simulated; a compound query still sees the real browser.
+
+### ADR-029 — Bridge trust: nothing leaves the shell until the workbench is verified
+**Reason:** only the author's own workbench (`kind=stage`) may receive logs; share links never do. The shell accepts workbench messages only if `ev.source === parent` **and** `ev.origin` is in the allow-list the server wrote into the page (the same list as CSP `frame-ancestors`), replies with an exact target origin, and ignores everything from other windows. The workbench in turn accepts only its own iframe window at the preview origin. Both ends rebuild messages field by field (`sanitizeEnv`, `sanitizeEvents`). Hostile forged messages from the app are an e2e test.
+
+### ADR-030 — Logs: bounded at every hop, redacted by name, plain text only
+**Reason:** the app is untrusted code. Per second the app frame accepts at most 2,000 events (the rest are counted as *dropped*); a batch is at most 200 events every 100 ms; the shell truncates strings and bodies (4 KB text, 2 KB bodies, 40 headers); the workbench keeps 2,000 console and 1,000 network rows (older rows are counted as *discarded*), repaints at most five times a second and puts at most 300 rows in the DOM. `authorization`, `proxy-authorization`, `cookie`, `set-cookie`, `x-api-key` and `x-auth-token` values are replaced by `[redacted]` in the app frame **and again in the shell**, so an export never holds them. Rows are React text nodes. **Deviation from G2:** the gate allows a "show credentials" toggle; there is none (stricter).
+
+### ADR-031 — Logs live for the workbench tab session (A19), not on the server
+**Reason:** RF-16 says "persist for the preview session". They survive rebuilds, reloads of the preview and switching files; they are lost on a page reload. Server-side log storage is a Phase 3 decision because the MCP `read_logs` tool needs it, and it brings retention and privacy questions that should be answered once.
+

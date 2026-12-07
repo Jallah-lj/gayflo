@@ -60,6 +60,13 @@ I recommend **(a) for local use plus (b) for demos**. Both are dev-only. Neither
 
 ---
 
+### Questions added in Phase 2
+| # | Question | Why it matters | Blocks | Default I used |
+|---|---|---|---|---|
+| Q14 | Should `Platform.OS` report `ios` / `android` for the selected device? | Apps branch on it; the web preview cannot run native-only branches (R-01) | Nothing | Stays `web` on every device; stated in the Stage details |
+| Q15 | Foldables (iPhone Duo, Pixel 11 Pro Fold) are a v1 non-goal. Still excluded? | Catalogue scope | Nothing | Excluded |
+| Q4b | (still open) Exact phone models and OS versions | M2's real-device criterion | **M2 real-device sign-off** | Criterion stays NOT RUN |
+
 ## Part B — Assumptions (each with reason and reversal)
 
 | ID | Assumption | Reason | How to reverse |
@@ -77,8 +84,13 @@ I recommend **(a) for local use plus (b) for demos**. Both are dev-only. Neither
 | A11 | Docs "under 15 minutes" is measured as a timed walkthrough by someone who has **not** seen the project, on a machine with Node 22 and a phone | Only measurable definition | n/a |
 | A12 | Browsers supported for the platform UI: last 2 versions of Chrome, Safari, Firefox, Edge. Preview viewer must work on iOS Safari 17+ and Android Chrome 120+ | Reasonable evergreen floor; confirmed in matrix 12 | Adjust after analytics |
 | A13 | Device sizes in doc 12 come from published Apple/Google specs **as I recall them**, not fetched (Apple/Google hosts are not reachable from here). They are marked `UNVERIFIED` and must be checked against vendor docs before M2 ships | Honesty about the source | Verify in M2 spike |
+| A13b | **Update (Phase 2):** doc 12 was re-checked on 2026-12-07 against the makers' spec pages and news; each fact now has a level and date. Insets are still not verified. | ADR-027 | Measure on a real phone (Q4b) |
 | A14 | The agent may commit to this branch only; no PR is opened until you ask | Working rules of this session | Ask |
 | A15 | Language: English UI and docs for v1 | Q1 unanswered; no i18n requirement given | Add i18n scaffolding later |
+| A16 | The simulated status bar shows a fixed time (9:41) and a full battery | Live values add nothing to layout testing | Make it configurable |
+| A17 | Font scale is not simulated (`fontScale` stays 1) | react-native-web has no system font-size setting to hook | Add a scale control if users ask |
+| A18 | Landscape insets for Dynamic Island iPhones are top 20 / bottom 20 / sides 62; Android landscape assumes the cutout on the left | Third-party measurement for the 17 family; Android publishes none | Measure on real phones |
+| A19 | Logs live for the workbench tab session | ADR-031; Phase 3 decides server storage | Store server-side |
 
 ---
 
@@ -88,7 +100,8 @@ I recommend **(a) for local use plus (b) for demos**. Both are dev-only. Neither
 |---|---|---|
 | Public sharing on the internet | **PAUSED** | Q3 (answered: no domain yet) |
 | Public multi-tenant launch | **PAUSED** | Q2 (answered: undecided) |
-| Real-device sign-off | **READY once Q4b answered** | Q4b |
+| Real-device sign-off (M1 and M2) | **READY once Q4b answered** | Q4b |
+| Device simulation (Phase 2): desktop browser, automated checks | **DONE** | — |
 | Store builds / signing | **PAUSED** | Q5, Q6 |
 | Use of Supabase / Linear / Notion / Google Docs | **DECLINED by owner** | — |
 | Phase 1 phone demo (link reachable from a phone) | **PAUSED** | Q13 |
