@@ -1,0 +1,18 @@
+{
+  "name": "@gayflo/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/app.ts" },
+  "dependencies": {
+    "@gayflo/bundler": "*",
+    "@gayflo/core": "*",
+    "@gayflo/db": "*",
+    "@gayflo/storage": "*",
+    "@gayflo/templates": "*",
+    "@gayflo/worker": "*",
+    "fastify": "5.12.8",
+    "ws": "8.23.1"
+  },
+  "devDependencies": { "@types/ws": "^8.5.0" }
+}
