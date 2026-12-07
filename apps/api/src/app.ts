@@ -212,8 +212,8 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
 
   // --- internal (preview server only)
   server.post('/internal/share/resolve', { preHandler: requireInternal }, async (req) => {
-    const b = parse(z.object({ token: z.string().max(200), password: z.string().max(128).optional(), countView: z.boolean().optional(), ip: z.string().max(64) }), req.body);
-    const r = await shares.resolve(b.token, { password: b.password, countView: b.countView, ip: b.ip });
+    const b = parse(z.object({ token: z.string().max(200), password: z.string().max(128).optional(), unlocked: z.boolean().optional(), countView: z.boolean().optional(), ip: z.string().max(64) }), req.body);
+    const r = await shares.resolve(b.token, { password: b.password, unlocked: b.unlocked, countView: b.countView, ip: b.ip });
     if (!r) return { ok: false };
     const state = await builds.getState(r.projectId);
     return { ok: true, ...r, publish: r.needsPassword && !r.passwordOk ? null : state.publish, state: r.needsPassword && !r.passwordOk ? null : state };

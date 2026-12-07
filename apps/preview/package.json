@@ -1,0 +1,9 @@
+{
+  "name": "@gayflo/preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/server.ts" },
+  "dependencies": { "@gayflo/core": "*", "@gayflo/storage": "*", "esbuild": "0.28.2", "ws": "8.23.1" },
+  "devDependencies": { "@types/ws": "^8.5.0" }
+}

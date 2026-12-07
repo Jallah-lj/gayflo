@@ -119,7 +119,7 @@ describe('editor WebSocket (T-11)', () => {
 
 describe('internal event channel (preview server only)', () => {
   it('refuses connections without the shared secret', async () => {
-    for (const h of [{}, { 'x-internal-secret': 'wrong' }, { origin: ORIGIN }]) {
+    for (const h of [{}, { 'x-internal-secret': 'wrong' }, { origin: ORIGIN }] as Record<string, string>[]) {
       const r = await open('/internal/events', h);
       expect('error' in r && r.status).toBe(403);
     }

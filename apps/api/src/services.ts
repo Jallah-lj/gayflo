@@ -466,9 +466,14 @@ export class ShareService {
    * Called by the preview server. Unknown, revoked and expired tokens all return the same `null`,
    * so a guesser learns nothing (T-01).
    */
-  async resolve(token: string, o: { password?: string; countView?: boolean; ip: string }): Promise<Resolved | null> {
-    if (!this.guessByIp.take(o.ip)) throw tooMany();
-    if (typeof token !== 'string' || token.length < 16 || token.length > 64) return null;
+  async resolve(token: string, o: { password?: string; unlocked?: boolean; countView?: boolean; ip: string }): Promise<Resolved | null> {
+    // Only FAILED lookups count toward the limit: a guesser burns it, a legitimate viewer on a shared address does not.
+    if (this.guessByIp.blocked(o.ip)) throw tooMany();
+    const miss = (): null => {
+      this.guessByIp.record(o.ip);
+      return null;
+    };
+    if (typeof token !== 'string' || token.length < 16 || token.length > 64) return miss();
     const tokenHash = sha256Hex(token);
     const [row] = await this.d.db
       .select({ l: shareLinks, deleted: projects.deletedAt })
@@ -476,8 +481,8 @@ export class ShareService {
       .innerJoin(projects, eq(projects.id, shareLinks.projectId))
       .where(eq(shareLinks.tokenHash, tokenHash))
       .limit(1);
-    if (!row || row.deleted || row.l.revokedAt || (row.l.expiresAt && row.l.expiresAt.getTime() <= Date.now())) return null;
-    let passwordOk = !row.l.passwordHash;
+    if (!row || row.deleted || row.l.revokedAt || (row.l.expiresAt && row.l.expiresAt.getTime() <= Date.now())) return miss();
+    let passwordOk = !row.l.passwordHash || o.unlocked === true; // `unlocked`: preview verified its signed unlock cookie
     if (row.l.passwordHash && o.password !== undefined) {
       if (!this.passwordByToken.take(tokenHash)) throw tooMany();
       passwordOk = await verifyPassword(o.password, row.l.passwordHash);

@@ -36,6 +36,18 @@ export class RateLimiter {
     private readonly windowMs: number,
     private readonly now: () => number = Date.now,
   ) {}
+  /** True if `key` has already used up its budget in the current window (does not record anything). */
+  blocked(key: string): boolean {
+    const t = this.now();
+    return (this.hits.get(key) ?? []).filter((x) => x > t - this.windowMs).length >= this.max;
+  }
+  /** Record one event without checking. */
+  record(key: string): void {
+    const t = this.now();
+    const arr = (this.hits.get(key) ?? []).filter((x) => x > t - this.windowMs);
+    arr.push(t);
+    this.hits.set(key, arr);
+  }
   /** Returns true if the action is allowed (and records it). */
   take(key: string): boolean {
     const t = this.now();
