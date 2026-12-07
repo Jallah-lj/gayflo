@@ -18,7 +18,8 @@
     "bench:latency": "tsx scripts/bench-latency.mts",
     "lint": "tsx scripts/lint-tokens.mts",
     "build:vsix": "tsx scripts/build-vsix.mts",
-    "gayflo": "node packages/cli/bin/gayflo.mjs"
+    "gayflo": "node packages/cli/bin/gayflo.mjs",
+    "lan-check": "tsx scripts/lan-check.mts"
   },
   "devDependencies": {
     "@sparticuz/chromium": "^158.0.0",
