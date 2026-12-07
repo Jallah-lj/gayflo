@@ -1,0 +1,9 @@
+{
+  "name": "@gayflo/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The one client for the Gayflo API that the CLI, the MCP server and the VS Code extension share.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@gayflo/core": "*" }
+}

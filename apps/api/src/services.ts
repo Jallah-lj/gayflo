@@ -229,7 +229,7 @@ export class ProjectService {
   async listFiles(actor: Actor, projectId: string) {
     const p = await this.load(actor, projectId, 'file.read');
     return this.d.db
-      .select({ path: projectFiles.path, size: projectFiles.size, updatedAt: projectFiles.updatedAt })
+      .select({ path: projectFiles.path, size: projectFiles.size, sha256: projectFiles.sha256, updatedAt: projectFiles.updatedAt })
       .from(projectFiles)
       .where(eq(projectFiles.projectId, p.id))
       .orderBy(asc(projectFiles.path));
