@@ -1,6 +1,7 @@
 import * as esbuild from 'esbuild';
 import { createRequire } from 'node:module';
-import { posix } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, extname, isAbsolute, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILD_LIMITS, FILE_LIMITS, normalizePath, sha256Hex, type Diagnostic } from '@gayflo/core';
 
@@ -27,7 +28,24 @@ const pkgVersion = (name: string): string => (require(`${name}/package.json`) as
 export const TOOLCHAIN_VERSION = `gf2+rnw${pkgVersion('react-native-web')}+react${pkgVersion('react')}+esbuild${esbuild.version}`;
 
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '.json', '/index.tsx', '/index.ts', '/index.jsx', '/index.js'];
+const EXTENSIONS = ['', '.tsx', '.ts', '.jsx', '.js', '.json', '.css', '.svg', '.png', '.jpg', '.jpeg', '/index.tsx', '/index.ts', '/index.jsx', '/index.js'];
+const ASSET_EXTENSIONS = new Set(['.svg', '.png', '.jpg', '.jpeg']);
+
+function assetModule(ext: string, contents: string): string | null {
+  if (ext === '.svg') {
+    const source = contents.trimStart();
+    if (!/^<svg(?:\s|>)/i.test(source) && !/^<\?xml[\s\S]*<svg(?:\s|>)/i.test(source)) return null;
+    const uri = `data:image/svg+xml;base64,${Buffer.from(contents, 'utf8').toString('base64')}`;
+    return `export default { uri: ${JSON.stringify(uri)} };`;
+  }
+  const mime = ext === '.png' ? 'image/png' : 'image/jpeg';
+  if (!new RegExp(`^data:${mime};base64,[A-Za-z0-9+/]+=*$`).test(contents)) return null;
+  return `export default { uri: ${JSON.stringify(contents)} };`;
+}
+
+function cssModule(contents: string): string {
+  return `const css = ${JSON.stringify(contents)}; if (typeof document !== 'undefined') { const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style); } export default css;`;
+}
 
 const exportCache = new Map<string, string[]>();
 function exportNames(mod: string): string[] {
@@ -102,6 +120,39 @@ function vendorFacade(mod: string): string {
 }
 
 /**
+ * On the managed Windows workspace, esbuild's normal package resolver walks
+ * above the checkout and receives an access-denied response from the parent
+ * directory. Resolve vendor dependencies with Node instead, then let esbuild
+ * bundle the resulting in-memory file namespace.
+ */
+const VENDOR_FILE_NAMESPACE = 'gf-vendor-file';
+function vendorFilePlugin(): esbuild.Plugin {
+  return {
+    name: 'gayflo-vendor-files',
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, (args) => {
+        try {
+          const candidate = isAbsolute(args.path)
+            ? args.path
+            : args.path.startsWith('.')
+              ? resolve(dirname(args.importer), args.path)
+              : args.path;
+          const file = require.resolve(candidate, { paths: [process.cwd()] });
+          return { path: file, namespace: VENDOR_FILE_NAMESPACE };
+        } catch (error) {
+          return { errors: [{ text: `Could not resolve vendor module ${args.path}: ${String(error)}` }] };
+        }
+      });
+      build.onLoad({ filter: /.*/, namespace: VENDOR_FILE_NAMESPACE }, (args) => {
+        const ext = extname(args.path).toLowerCase();
+        const loader: esbuild.Loader = ext === '.json' ? 'json' : ext === '.ts' ? 'ts' : ext === '.tsx' ? 'tsx' : ext === '.jsx' ? 'jsx' : 'js';
+        return { contents: readFileSync(args.path, 'utf8'), loader, resolveDir: dirname(args.path) };
+      });
+    },
+  };
+}
+
+/**
  * The shared vendor bundle: react, react-dom, react-native-web. Built once per toolchain version and
  * cached by hash (ADR-003), so a per-edit build only compiles the user's own files.
  */
@@ -116,6 +167,7 @@ export async function buildVendor(): Promise<{ hash: string; code: string }> {
   ].join('\n');
   const r = await esbuild.build({
     stdin: { contents: entry, resolveDir: fileURLToPath(new URL('.', import.meta.url)), loader: 'js' },
+    plugins: [vendorFilePlugin()],
     bundle: true,
     write: false,
     format: 'iife',
@@ -220,6 +272,11 @@ export async function buildProject(input: BuildInput): Promise<BuildOutput> {
         const contents = files.get(args.path);
         if (contents === undefined) return { errors: [{ text: `Missing file ${args.path}` }] };
         const ext = posix.extname(args.path).toLowerCase();
+        if (ext === '.css') return { contents: cssModule(contents), loader: 'js' };
+        if (ASSET_EXTENSIONS.has(ext)) {
+          const module = assetModule(ext, contents);
+          return module ? { contents: module, loader: 'js' } : { errors: [{ text: `Invalid ${ext.slice(1).toUpperCase()} asset ${args.path}` }] };
+        }
         const loader: esbuild.Loader =
           ext === '.tsx' ? 'tsx' : ext === '.ts' ? 'ts' : ext === '.json' ? 'json' : ext === '.md' || ext === '.txt' ? 'text' : 'jsx';
         if (loader === 'tsx' || loader === 'ts' || loader === 'jsx') {

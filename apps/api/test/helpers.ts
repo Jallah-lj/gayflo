@@ -8,7 +8,8 @@ export const SECRET = 'test-internal-secret-123';
 export function testConfig(over: Partial<Config> = {}): Config {
   const cfg: Config = {
     nodeEnv: 'test', host: '127.0.0.1', port: 0, dataDir: null, internalSecret: SECRET, devEchoCode: true,
-    allowUnsafeWorker: false, allowedOrigins: [ORIGIN], secureCookies: false, trustProxy: false, allowedEmails: null, ...over,
+    allowUnsafeWorker: false, allowedOrigins: [ORIGIN], secureCookies: false, trustProxy: false, allowedEmails: null,
+    publicWebOrigin: ORIGIN, publicPreviewOrigin: 'http://preview.test', ...over,
   };
   assertSafeConfig(cfg);
   return cfg;

@@ -1,0 +1,19 @@
+{
+  "name": "@gayflo/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Gayflo as an MCP server: stdio, and Streamable HTTP on loopback.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gayflo/client": "*",
+    "@gayflo/core": "*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "bin": {
+    "gayflo-mcp": "./bin/gayflo-mcp.mjs"
+  }
+}

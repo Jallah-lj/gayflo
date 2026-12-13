@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, extname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { BUILD_LIMITS, type Diagnostic } from '@gayflo/core';
@@ -20,6 +22,33 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 const OUT_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
 const OUT_FILE = `${OUT_DIR}main.mjs`;
 const MANIFEST_FILE = `${OUT_DIR}exports.json`;
+const require = createRequire(import.meta.url);
+const WORKER_FILE_NAMESPACE = 'gayflo-worker-file';
+const WORKER_EXTERNALS = new Set(['esbuild', 'react', 'react-dom', 'react-native-web']);
+const workerFilePlugin: esbuild.Plugin = {
+  name: 'gayflo-worker-files',
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, (args) => {
+      if (args.path.startsWith('node:') || WORKER_EXTERNALS.has(args.path)) return { path: args.path, external: true };
+      try {
+        const candidate = isAbsolute(args.path)
+          ? args.path
+          : args.path.startsWith('.')
+            ? resolve(dirname(args.importer), args.path)
+            : args.path;
+        const file = require.resolve(candidate, { paths: [process.cwd()] });
+        return { path: file, namespace: WORKER_FILE_NAMESPACE };
+      } catch (error) {
+        return { errors: [{ text: `Could not resolve worker module ${args.path}: ${String(error)}` }] };
+      }
+    });
+    build.onLoad({ filter: /.*/, namespace: WORKER_FILE_NAMESPACE }, (args) => {
+      const ext = extname(args.path).toLowerCase();
+      const loader: esbuild.Loader = ext === '.json' ? 'json' : ext === '.ts' ? 'ts' : ext === '.tsx' ? 'tsx' : ext === '.jsx' ? 'jsx' : 'js';
+      return { contents: readFileSync(args.path, 'utf8'), loader, resolveDir: dirname(args.path) };
+    });
+  },
+};
 
 /**
  * Bundle the worker entry into one file so each job starts a plain `node` (no TS loader cost).
@@ -29,6 +58,7 @@ export async function prepareWorkerBundle(): Promise<string> {
   mkdirSync(OUT_DIR, { recursive: true });
   await esbuild.build({
     entryPoints: [`${HERE}main.ts`],
+    plugins: [workerFilePlugin],
     outfile: OUT_FILE,
     bundle: true,
     platform: 'node',

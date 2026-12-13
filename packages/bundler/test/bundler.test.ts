@@ -33,6 +33,30 @@ describe('buildProject', () => {
     expect(r.ok).toBe(true);
   });
 
+  it('bundles controlled SVG and uploaded PNG assets as image sources', async () => {
+    const r = await buildProject({
+      files: {
+        'App.tsx': `import { Image, View } from 'react-native'; import icon from './icon.svg'; import photo from './photo.png'; export default () => <View><Image source={icon}/><Image source={photo}/></View>;`,
+        'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path d="M0 0h2v2H0z"/></svg>',
+        'photo.png': 'data:image/png;base64,AAAA',
+      },
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.code).toContain('data:image/svg+xml;base64');
+  });
+
+  it('applies imported CSS inside the preview bundle', async () => {
+    const r = await buildProject({ files: { 'App.tsx': `import './style.css'; export default () => <div className="travel-card">Trip</div>;`, 'style.css': '.travel-card { color: red; }' } });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.code).toContain('.travel-card { color: red; }');
+  });
+
+  it('rejects malformed uploaded image data', async () => {
+    const r = await buildProject({ files: { 'App.tsx': `import photo from './photo.jpg'; export default () => photo;`, 'photo.jpg': 'not an image' } });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.diagnostics[0]!.message).toContain('Invalid JPG asset');
+  });
+
   it('reports syntax errors with file, line and column', async () => {
     const r = await buildProject({ files: { 'App.tsx': `export default function App() {\n  return <View>;\n}` } });
     expect(r.ok).toBe(false);

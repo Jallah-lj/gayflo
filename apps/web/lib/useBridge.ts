@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CAPTURE, isGfw, sanitizeEvents, type ConsoleEvent, type ErrorEvent_, type NetEvent, type PreviewEnv, type ToShell } from '@gayflo/devices';
+import { CAPTURE, isGfw, sanitizeEvents, type ConsoleEvent, type ErrorEvent_, type LogEvent, type NetEvent, type PreviewEnv, type ToShell } from '@gayflo/devices';
 import { PREVIEW_ORIGIN } from './env';
 
 export type ConsoleRow = (ConsoleEvent | ErrorEvent_) & { seq: number };
@@ -18,7 +18,9 @@ const previewOrigin = new URL(PREVIEW_ORIGIN).origin;
  *  - Load: events go into ring buffers in refs immediately; React state is touched at most every 200 ms,
  *    so a flood (1,000 events/s) costs five renders per second, not a thousand.
  */
-export function useBridge(env: PreviewEnv) {
+export function useBridge(env: PreviewEnv, onEvents?: (events: LogEvent[]) => void) {
+  const onEventsRef = useRef(onEvents);
+  onEventsRef.current = onEvents;
   const frame = useRef<HTMLIFrameElement | null>(null);
   const envRef = useRef(env);
   const helloSent = useRef(false);
@@ -62,6 +64,7 @@ export function useBridge(env: PreviewEnv) {
         setRenders((n) => n + 1);
       } else if (d.type === 'events') {
         const events = sanitizeEvents(d.events);
+        if (events.length) onEventsRef.current?.(events);
         const gen = typeof d.gen === 'number' && Number.isFinite(d.gen) ? d.gen : 0;
         if (typeof d.dropped === 'number' && Number.isFinite(d.dropped)) dropped.current += Math.max(0, Math.min(1e9, d.dropped));
         for (const e of events) {

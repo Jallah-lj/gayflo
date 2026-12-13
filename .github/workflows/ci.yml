@@ -1,0 +1,21 @@
+# Written in Phase 4 and NOT yet run on GitHub: the first run of this file is its first test.
+# The browser checks (npm run e2e, docs-walk, lan-check) need a Chromium and are not part of it yet.
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      # Documentation: the CLI reference matches the program, every link resolves, every code block is checked.
+      - run: npm run gen:cli-ref -- --check
+      - run: npm run verify:docs

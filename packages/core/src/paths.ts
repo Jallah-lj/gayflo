@@ -29,7 +29,19 @@ export function normalizePath(input: unknown): PathResult {
   const dot = input.lastIndexOf('.');
   const ext = dot > input.lastIndexOf('/') ? input.slice(dot).toLowerCase() : '';
   if (!(FILE_LIMITS.allowedExtensions as readonly string[]).includes(ext)) {
-    return { ok: false, reason: `file type ${ext || '(none)'} is not supported in Phase 1` };
+    return { ok: false, reason: `file type ${ext || '(none)'} is not supported in the local preview` };
   }
   return { ok: true, path: input };
+}
+
+/** Asset files are stored as text in the local project database. Binary uploads use a data URI. */
+export function assetContentError(path: string, content: string): string | null {
+  const ext = path.slice(path.lastIndexOf('.')).toLowerCase();
+  if (ext === '.svg') {
+    const trimmed = content.trimStart();
+    return /^<svg(?:\s|>)/i.test(trimmed) || /^<\?xml[\s\S]*<svg(?:\s|>)/i.test(trimmed) ? null : 'SVG assets must contain an <svg> document';
+  }
+  if (ext === '.png') return /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(content) ? null : 'PNG assets must be uploaded as a base64 data URI';
+  if (ext === '.jpg' || ext === '.jpeg') return /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(content) ? null : 'JPEG assets must be uploaded as a base64 data URI';
+  return null;
 }

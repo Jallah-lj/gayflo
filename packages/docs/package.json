@@ -1,0 +1,9 @@
+{
+  "name": "@gayflo/docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The documentation pages (Markdown in content/), the loader that renders them, and the checks that keep them true.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "marked": "^18.4.0" }
+}

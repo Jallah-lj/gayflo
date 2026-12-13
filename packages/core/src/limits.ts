@@ -6,7 +6,7 @@ export const FILE_LIMITS = {
   maxPathLength: 255,
   maxSegmentLength: 100,
   maxDepth: 8,
-  allowedExtensions: ['.ts', '.tsx', '.js', '.jsx', '.json', '.md', '.txt'],
+  allowedExtensions: ['.ts', '.tsx', '.js', '.jsx', '.json', '.md', '.txt', '.css', '.svg', '.png', '.jpg', '.jpeg'],
 } as const;
 
 export const PROJECT_NAME_RE = /^[a-z0-9][a-z0-9-]{1,38}$/;

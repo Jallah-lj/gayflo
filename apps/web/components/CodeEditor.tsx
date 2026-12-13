@@ -31,9 +31,11 @@ interface Props {
   onChange(content: string): void;
   onSaveNow(): void;
   label: string;
+  /** bump to replace the open document with `initial` (the project changed outside this editor) */
+  version?: number;
 }
 
-export function CodeEditor({ docKey, initial, diagnostics, onChange, onSaveNow, label }: Props) {
+export function CodeEditor({ docKey, initial, diagnostics, onChange, onSaveNow, label, version = 0 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, EditorState>());
@@ -93,6 +95,17 @@ export function CodeEditor({ docKey, initial, diagnostics, onChange, onSaveNow, 
     v.setState(states.current.get(docKey) ?? make(docKey, initial));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docKey]);
+
+  // the project changed outside this editor: drop every remembered document and show the fresh one
+  const lastVersion = useRef(version);
+  useEffect(() => {
+    const v = view.current;
+    if (!v || lastVersion.current === version) return;
+    lastVersion.current = version;
+    states.current.clear();
+    v.setState(make(docKey, initial));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
 
   // build diagnostics for the open file appear as underlines in the editor
   useEffect(() => {

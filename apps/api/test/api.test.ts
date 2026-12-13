@@ -121,6 +121,14 @@ describe('RF-02/03 projects and tenant isolation', () => {
     expect((await alice.req('POST', '/v1/projects', { name: 'run-log', template: 'blank' })).status).toBe(409);
     expect((await alice.req('POST', '/v1/projects', { name: 'x', template: 'nope' })).status).toBe(400);
   });
+  it('renames a project and protects the name rules', async () => {
+    const created = await alice.req('POST', '/v1/projects', { name: 'rename-me', template: 'blank' });
+    const id = created.json.project.id as string;
+    expect((await alice.req('PATCH', `/v1/projects/${id}`, { name: 'renamed-project' })).status).toBe(200);
+    expect((await alice.req('GET', `/v1/projects/${id}`)).json.project.name).toBe('renamed-project');
+    expect((await alice.req('PATCH', `/v1/projects/${id}`, { name: 'Bad Name' })).status).toBe(400);
+    expect((await alice.req('PATCH', `/v1/projects/${id}`, { name: 'run-log' })).status).toBe(409);
+  });
   it("another user gets 404 (not 403) for every project route, and cannot list it", async () => {
     const routes: Array<[string, string, unknown?]> = [
       ['GET', `/v1/projects/${pid}`], ['DELETE', `/v1/projects/${pid}`], ['GET', `/v1/projects/${pid}/files`],
@@ -128,6 +136,7 @@ describe('RF-02/03 projects and tenant isolation', () => {
       ['DELETE', `/v1/projects/${pid}/files/App.tsx`], ['POST', `/v1/projects/${pid}/builds`], ['GET', `/v1/projects/${pid}/state`],
       ['POST', `/v1/projects/${pid}/stage`], ['POST', `/v1/projects/${pid}/ws-ticket`], ['GET', `/v1/projects/${pid}/shares`],
       ['POST', `/v1/projects/${pid}/shares`, {}], ['POST', `/v1/projects/${pid}/rename`, { from: 'App.tsx', to: 'B.tsx' }],
+      ['PATCH', `/v1/projects/${pid}`, { name: 'renamed-by-bob' }],
     ];
     for (const [m, u, b] of routes) {
       const r = await bob.req(m, u, b);
@@ -142,6 +151,44 @@ describe('RF-02/03 projects and tenant isolation', () => {
       const r = await alice.req('GET', `/v1/projects/${encodeURIComponent(id)}`);
       expect(r.status).toBe(404);
     }
+  });
+});
+
+describe('local project archives and revision history', () => {
+  it('exports a portable archive, imports it as a new project, and lists revision metadata', async () => {
+    const exported = await alice.req('GET', `/v1/projects/${pid}/export`);
+    expect(exported.status).toBe(200);
+    expect(exported.json.format).toBe('gayflo-project');
+    expect(exported.json.version).toBe(1);
+    expect(exported.json.files.map((file: any) => file.path)).toContain('App.tsx');
+
+    const imported = await alice.req('POST', '/v1/projects/import', {
+      ...exported.json,
+      name: 'run-log-imported',
+    });
+    expect(imported.status).toBe(201);
+    const importedId = imported.json.project.id as string;
+
+    const revisions = await alice.req('GET', `/v1/projects/${importedId}/revisions`);
+    expect(revisions.status).toBe(200);
+    expect(revisions.json.revisions[0].summary).toBe('Imported project archive');
+  });
+
+  it('does not expose another user\'s archive or revision metadata', async () => {
+    expect((await bob.req('GET', `/v1/projects/${pid}/export`)).status).toBe(404);
+    expect((await bob.req('GET', `/v1/projects/${pid}/revisions`)).status).toBe(404);
+  });
+
+  it('restores a local archive as one new revision', async () => {
+    const archive = await alice.req('GET', `/v1/projects/${pid}/export`);
+    const changed = await alice.req('PUT', `/v1/projects/${pid}/files/App.tsx`, { content: 'temporary change' });
+    expect(changed.status).toBe(200);
+    const restored = await alice.req('PUT', `/v1/projects/${pid}/restore`, { files: archive.json.files });
+    expect(restored.status).toBe(200);
+    const original = archive.json.files.find((file: any) => file.path === 'App.tsx').content;
+    expect((await alice.req('GET', `/v1/projects/${pid}/files/App.tsx`)).json.content).toBe(original);
+    const revisions = await alice.req('GET', `/v1/projects/${pid}/revisions`);
+    expect(revisions.json.revisions.some((row: any) => row.summary === 'Restored from local backup')).toBe(true);
   });
 });
 

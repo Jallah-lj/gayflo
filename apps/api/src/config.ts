@@ -10,6 +10,9 @@ export interface Config {
   allowedOrigins: string[];
   secureCookies: boolean;
   trustProxy: boolean;
+  /** Where people open the workbench and the preview; used to build links that tokens hand to agents and the CLI. */
+  publicWebOrigin: string;
+  publicPreviewOrigin: string;
   /** If set, only these emails may sign in. */
   allowedEmails: string[] | null;
 }
@@ -35,6 +38,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secureCookies: origins[0]?.startsWith('https://') ?? false,
     trustProxy: env.TRUST_PROXY === '1',
     allowedEmails: emails,
+    publicWebOrigin: (env.PUBLIC_WEB_ORIGIN ?? origins[0] ?? 'http://localhost:3000').replace(/\/$/, ''),
+    publicPreviewOrigin: (env.PUBLIC_PREVIEW_ORIGIN ?? 'http://127.0.0.1:4100').replace(/\/$/, ''),
   };
   assertSafeConfig(cfg);
   return cfg;

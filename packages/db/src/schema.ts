@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, check,
+  bigserial, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, check,
 } from 'drizzle-orm/pg-core';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
@@ -155,4 +155,74 @@ export const auditEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('audit_project_idx').on(t.projectId, t.createdAt.desc())],
+);
+
+/**
+ * API tokens (Phase 3). The secret is shown once and only its SHA-256 is stored. A token belongs to one user, carries
+ * scopes, and is limited to the projects in `token_projects` unless `allProjects` was switched on explicitly.
+ */
+export const apiTokens = pgTable(
+  'api_tokens',
+  {
+    id: uuid('id').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    /** first characters of the secret, so a person can tell tokens apart in a list; not enough to use it */
+    prefix: text('prefix').notNull(),
+    scopes: jsonb('scopes').$type<string[]>().notNull(),
+    allProjects: boolean('all_projects').notNull().default(false),
+    expiresAt: ts('expires_at').notNull(),
+    revokedAt: ts('revoked_at'),
+    lastUsedAt: ts('last_used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('api_tokens_hash_uq').on(t.tokenHash), index('api_tokens_user_idx').on(t.userId)],
+);
+
+export const tokenProjects = pgTable(
+  'token_projects',
+  {
+    tokenId: uuid('token_id').notNull().references(() => apiTokens.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.tokenId, t.projectId] })],
+);
+
+/**
+ * What a token changed, with enough to put it back (RF-23, T-30). Only token edits are recorded here; the user's own
+ * edits are already in `revisions`. Bounded per project and by age (see CHANGES in @gayflo/core).
+ */
+export const changeLog = pgTable(
+  'change_log',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+    tokenId: uuid('token_id').references(() => apiTokens.id, { onDelete: 'set null' }),
+    rev: integer('rev').notNull(),
+    op: text('op', { enum: ['write', 'delete', 'rename'] }).notNull(),
+    path: text('path').notNull(),
+    toPath: text('to_path'),
+    beforeExists: boolean('before_exists').notNull(),
+    beforeContent: text('before_content'),
+    /** sha256 of the file right after this change; revert refuses if the file has been edited since */
+    afterSha: text('after_sha'),
+    revertable: boolean('revertable').notNull(),
+    revertedAt: ts('reverted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('change_log_project_idx').on(t.projectId, t.createdAt.desc())],
+);
+
+/** Console and network events uploaded by the workbench while an active token can read them (ADR-033). 24-hour ring. */
+export const previewLogs = pgTable(
+  'preview_logs',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['console', 'network'] }).notNull(),
+    payload: jsonb('payload').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('preview_logs_project_idx').on(t.projectId, t.kind, t.id)],
 );

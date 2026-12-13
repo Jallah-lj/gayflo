@@ -1,11 +1,15 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, extname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { WebSocket, WebSocketServer } from 'ws';
 import { safeEqual, sha256, sha256Hex, type ProjectState, type PublishInfo, type ServerFrame } from '@gayflo/core';
 import { bundleKey, vendorKey, type ObjectStore } from '@gayflo/storage';
+import { iconPng, manifestFor } from './icon.ts';
 import { goneHtml, passwordPage, shellPage } from './pages.ts';
 
 export interface PreviewOptions {
@@ -39,6 +43,34 @@ interface Viewer {
   msgs: number[];
 }
 
+// The managed Windows workspace denies esbuild's upward directory walk. Resolve
+// the two preview scripts and their workspace imports through Node instead.
+const require = createRequire(import.meta.url);
+const PREVIEW_FILE_NAMESPACE = 'gayflo-preview-file';
+const previewFilePlugin: esbuild.Plugin = {
+  name: 'gayflo-preview-files',
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, (args) => {
+      try {
+        const candidate = isAbsolute(args.path)
+          ? args.path
+          : args.path.startsWith('.')
+            ? resolve(dirname(args.importer), args.path)
+            : args.path;
+        const file = require.resolve(candidate, { paths: [process.cwd()] });
+        return { path: file, namespace: PREVIEW_FILE_NAMESPACE };
+      } catch (error) {
+        return { errors: [{ text: `Could not resolve preview module ${args.path}: ${String(error)}` }] };
+      }
+    });
+    build.onLoad({ filter: /.*/, namespace: PREVIEW_FILE_NAMESPACE }, (args) => {
+      const ext = extname(args.path).toLowerCase();
+      const loader: esbuild.Loader = ext === '.ts' ? 'ts' : ext === '.tsx' ? 'tsx' : ext === '.jsx' ? 'jsx' : 'js';
+      return { contents: readFileSync(args.path, 'utf8'), loader, resolveDir: dirname(args.path) };
+    });
+  },
+};
+
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
 
@@ -52,10 +84,12 @@ export async function createPreview(opts: PreviewOptions) {
   // the shell writes it into the app frame's srcdoc, so no extra request is needed.
   const appFrame = await esbuild.build({
     entryPoints: [fileURLToPath(new URL('./appframe.client.ts', import.meta.url))],
+    plugins: [previewFilePlugin],
     bundle: true, minify: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', logLevel: 'silent',
   });
   const shell = await esbuild.build({
     entryPoints: [fileURLToPath(new URL('./shell.client.ts', import.meta.url))],
+    plugins: [previewFilePlugin],
     bundle: true, minify: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', logLevel: 'silent',
     define: { __APPFRAME_JS__: JSON.stringify(appFrame.outputFiles[0]!.text) },
   });
@@ -213,7 +247,7 @@ export async function createPreview(opts: PreviewOptions) {
       return void res.end(shellJs);
     }
 
-    const m = /^\/s\/([^/]+)(?:\/(unlock|v\/([0-9a-f]{64})\.js|b\/([0-9a-f]{64})\.js))?$/.exec(path);
+    const m = /^\/s\/([^/]+)(?:\/(unlock|manifest\.webmanifest|icon\/(180|192|512)\.png|v\/([0-9a-f]{64})\.js|b\/([0-9a-f]{64})\.js))?$/.exec(path);
     if (!m || !TOKEN_RE.test(m[1]!)) return gone(res);
     const token = m[1]!;
     const sub = m[2];
@@ -253,9 +287,19 @@ export async function createPreview(opts: PreviewOptions) {
       pageHeaders(res);
       return void res.end(shellPage(r.kind, shellHash, opts.frameAncestors));
     }
+    // Home-screen metadata: only for a valid, unlocked link and only for share links (never the author's own stage).
+    if (sub === 'manifest.webmanifest' || m[3]) {
+      if (r.kind !== 'share') { baseHeaders(res); res.statusCode = 404; return void res.end(); }
+      if (m[3]) {
+        baseHeaders(res, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600', 'Cross-Origin-Resource-Policy': 'same-origin' });
+        return void res.end(iconPng(Number(m[3])));
+      }
+      baseHeaders(res, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return void res.end(manifestFor(token));
+    }
     // Only the CURRENT published bundle and vendor bundle are served: an old hash can't be used to read stale code.
-    const bundleHash = m[4];
-    const vendorHash = m[3];
+    const bundleHash = m[5];
+    const vendorHash = m[4];
     const cur = r.publish;
     if (!cur || (bundleHash && bundleHash !== cur.hash) || (vendorHash && vendorHash !== cur.vendorHash)) {
       baseHeaders(res); res.statusCode = 404; return void res.end();
