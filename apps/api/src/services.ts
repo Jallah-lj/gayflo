@@ -1,10 +1,10 @@
 import {
   FILE_LIMITS, LOGIN, SESSION, badRequest, forbidden, notFound, randomSecret, safeEqual, sha256, sha256Hex, sixDigitCode, tooMany,
-  unauthorized, uuidv7, normalizePath, decide, AppError, CHANGES, type Actor, type Diagnostic, type ProjectState, type PublishInfo, type TemplateId, type BuildStatus,
+  unauthorized, uuidv7, normalizePath, assetContentError, decide, AppError, CHANGES, type Actor, type Diagnostic, type ProjectState, type PublishInfo, type TemplateId, type BuildStatus,
 } from '@gayflo/core';
 import { and, asc, desc, eq, inArray, isNull, schema, sql, type Db } from '@gayflo/db';
 import { bundleKey, type ObjectStore } from '@gayflo/storage';
-import { TOOLCHAIN_VERSION } from '@gayflo/bundler';
+import { SUPPORTED_IMPORTS, TOOLCHAIN_VERSION } from '@gayflo/bundler';
 import { loadTemplate } from '@gayflo/templates';
 import type { WorkerRuntime } from '@gayflo/worker';
 import type { Hub } from './hub.ts';
@@ -15,6 +15,12 @@ const { users, sessions, loginChallenges, projects, projectFiles, revisions, bui
 
 /** Extra audit detail for token actors, so the activity list can say WHICH token did it. */
 export const who = (a: Actor): Record<string, unknown> => (a.kind === 'token' ? { tokenId: a.tokenId } : {});
+
+export interface DependencyReport {
+  dependencies: { name: string; supported: boolean; files: string[] }[];
+  assets: { path: string; kind: 'text' | 'image' }[];
+  supportedImports: readonly string[];
+}
 
 export interface Deps {
   db: Db;
@@ -219,11 +225,141 @@ export class ProjectService {
     return this.view(p!);
   }
 
+  /** Create a project from a JSON archive. Paths and size limits are rechecked server-side. */
+  async importProject(userId: string, name: string, template: TemplateId, input: { path: string; content: string }[], ip: string) {
+    const files: { path: string; content: string }[] = [];
+    const seen = new Set<string>();
+    let bytes = 0;
+    for (const file of input) {
+      const n = normalizePath(file.path);
+      if (!n.ok) throw badRequest(`${file.path}: ${n.reason}`, 'bad_path');
+      const assetError = assetContentError(n.path, file.content);
+      if (assetError) throw badRequest(`${file.path}: ${assetError}`, 'bad_asset');
+      const key = n.path.toLowerCase();
+      if (seen.has(key)) throw new AppError(409, 'path_conflict', `The archive contains ${file.path} more than once.`);
+      seen.add(key);
+      const size = Buffer.byteLength(file.content);
+      if (size > FILE_LIMITS.maxFileBytes) throw new AppError(413, 'file_too_large', `File ${n.path} is larger than 2 MB`);
+      bytes += size;
+      if (bytes > FILE_LIMITS.maxProjectBytes) throw new AppError(413, 'project_too_large', 'Projects are limited to 20 MB');
+      files.push({ path: n.path, content: file.content });
+    }
+    const id = uuidv7();
+    try {
+      await this.d.db.transaction(async (tx) => {
+        await tx.insert(projects).values({ id, ownerId: userId, name, template, headRev: 1, bytesTotal: bytes });
+        for (const file of files) {
+          await tx.insert(projectFiles).values({ projectId: id, path: file.path, content: file.content, size: Buffer.byteLength(file.content), sha256: sha256Hex(file.content) });
+        }
+        await tx.insert(revisions).values({ id: uuidv7(), projectId: id, n: 1, authorKind: 'user', authorId: userId, summary: 'Imported project archive' });
+      });
+    } catch (e) {
+      if (/projects_owner_name_uq|duplicate key/.test(String((e as Error).message) + String((e as { cause?: Error }).cause?.message ?? ''))) {
+        throw new AppError(409, 'name_taken', `You already have a project called "${name}".`);
+      }
+      throw e;
+    }
+    await audit(this.d.db, { userId, actorKind: 'session', action: 'project.import', projectId: id, meta: { template, files: files.length, bytes }, ip });
+    this.builds.schedule(id);
+    const [p] = await this.d.db.select().from(projects).where(eq(projects.id, id));
+    return this.view(p!);
+  }
+
+  /** Replace a project from a previously exported archive. This is a local backup restore, not a merge. */
+  async restoreProject(actor: Actor, projectId: string, input: { path: string; content: string }[], ip: string) {
+    const p = await this.load(actor, projectId, 'file.write');
+    const files: { path: string; content: string }[] = [];
+    const seen = new Set<string>();
+    let bytes = 0;
+    for (const file of input) {
+      const n = normalizePath(file.path);
+      if (!n.ok) throw badRequest(`${file.path}: ${n.reason}`, 'bad_path');
+      const assetError = assetContentError(n.path, file.content);
+      if (assetError) throw badRequest(`${file.path}: ${assetError}`, 'bad_asset');
+      const key = n.path.toLowerCase();
+      if (seen.has(key)) throw new AppError(409, 'path_conflict', `The archive contains ${file.path} more than once.`);
+      seen.add(key);
+      const size = Buffer.byteLength(file.content);
+      if (size > FILE_LIMITS.maxFileBytes) throw new AppError(413, 'file_too_large', `File ${n.path} is larger than 2 MB`);
+      bytes += size;
+      if (bytes > FILE_LIMITS.maxProjectBytes) throw new AppError(413, 'project_too_large', 'Projects are limited to 20 MB');
+      files.push({ path: n.path, content: file.content });
+    }
+    const rev = await this.d.db.transaction(async (tx) => {
+      await tx.delete(projectFiles).where(eq(projectFiles.projectId, p.id));
+      for (const file of files) {
+        await tx.insert(projectFiles).values({ projectId: p.id, path: file.path, content: file.content, size: Buffer.byteLength(file.content), sha256: sha256Hex(file.content) });
+      }
+      return this.bump(tx, p.id, bytes, actor, 'Restored from local backup');
+    });
+    await audit(this.d.db, { userId: p.ownerId, actorKind: actor.kind, action: 'project.restore', projectId: p.id, meta: { files: files.length, bytes, ...who(actor) }, ip });
+    this.builds.schedule(p.id);
+    return { rev };
+  }
+
+  async exportProject(actor: Actor, projectId: string) {
+    const p = await this.load(actor, projectId, 'file.read');
+    const files = await this.d.db.select({ path: projectFiles.path, content: projectFiles.content }).from(projectFiles)
+      .where(eq(projectFiles.projectId, p.id)).orderBy(asc(projectFiles.path));
+    return { format: 'gayflo-project', version: 1, name: p.name, template: p.template, exportedAt: new Date().toISOString(), files };
+  }
+
+  async listRevisions(actor: Actor, projectId: string, limit = 50) {
+    const p = await this.load(actor, projectId, 'project.read');
+    return this.d.db.select({ id: revisions.id, n: revisions.n, authorKind: revisions.authorKind, summary: revisions.summary, createdAt: revisions.createdAt })
+      .from(revisions).where(eq(revisions.projectId, p.id)).orderBy(desc(revisions.n)).limit(limit);
+  }
+
+  async dependencies(actor: Actor, projectId: string): Promise<DependencyReport> {
+    const p = await this.load(actor, projectId, 'file.read');
+    const rows = await this.d.db.select({ path: projectFiles.path, content: projectFiles.content })
+      .from(projectFiles).where(eq(projectFiles.projectId, p.id)).orderBy(asc(projectFiles.path));
+    const found = new Map<string, Set<string>>();
+    const assets: { path: string; kind: 'text' | 'image' }[] = [];
+    const sourceExt = new Set(['.ts', '.tsx', '.js', '.jsx']);
+    const importPattern = /(?:from\s*|import\s*|require\s*\()(['"])([^'"]+)\1/g;
+    for (const row of rows) {
+      const ext = row.path.slice(row.path.lastIndexOf('.')).toLowerCase();
+      if (!sourceExt.has(ext)) {
+        assets.push({ path: row.path, kind: ['.svg', '.png', '.jpg', '.jpeg'].includes(ext) ? 'image' : 'text' });
+        continue;
+      }
+      for (const match of row.content.matchAll(importPattern)) {
+        const raw = match[2]!;
+        if (raw.startsWith('.') || raw.startsWith('/') || raw.startsWith('#')) continue;
+        const name = raw.startsWith('@') ? raw.split('/').slice(0, 2).join('/') : raw.split('/')[0]!;
+        const files = found.get(name) ?? new Set<string>();
+        files.add(row.path);
+        found.set(name, files);
+      }
+    }
+    return {
+      dependencies: [...found.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, files]) => ({ name, supported: (SUPPORTED_IMPORTS as readonly string[]).includes(name), files: [...files].sort() })),
+      assets,
+      supportedImports: SUPPORTED_IMPORTS,
+    };
+  }
+
   async remove(actor: Actor, projectId: string, ip: string) {
     const p = await this.load(actor, projectId, 'project.delete');
     await this.d.db.update(projects).set({ deletedAt: new Date() }).where(eq(projects.id, p.id));
     await this.d.db.update(shareLinks).set({ revokedAt: new Date() }).where(and(eq(shareLinks.projectId, p.id), isNull(shareLinks.revokedAt)));
     await audit(this.d.db, { userId: p.ownerId, actorKind: 'session', action: 'project.delete', projectId: p.id, ip });
+  }
+
+  async renameProject(actor: Actor, projectId: string, name: string, ip: string) {
+    const p = await this.load(actor, projectId, 'project.read');
+    if (p.name === name) return this.view(p);
+    try {
+      const [updated] = await this.d.db.update(projects).set({ name, updatedAt: new Date() }).where(eq(projects.id, p.id)).returning();
+      await audit(this.d.db, { userId: p.ownerId, actorKind: 'session', action: 'project.rename', projectId: p.id, meta: { from: p.name, to: name }, ip });
+      return this.view(updated!);
+    } catch (e) {
+      if (/projects_owner_name_uq|duplicate key/.test(String((e as Error).message) + String((e as { cause?: Error }).cause?.message ?? ''))) {
+        throw new AppError(409, 'name_taken', `You already have a project called "${name}".`);
+      }
+      throw e;
+    }
   }
 
   async listFiles(actor: Actor, projectId: string) {
@@ -248,6 +384,8 @@ export class ProjectService {
     const p = await this.load(actor, projectId, 'file.write');
     const n = normalizePath(rawPath);
     if (!n.ok) throw badRequest(n.reason, 'bad_path');
+    const assetError = assetContentError(n.path, content);
+    if (assetError) throw badRequest(assetError, 'bad_asset');
     const size = Buffer.byteLength(content);
     if (size > FILE_LIMITS.maxFileBytes) throw new AppError(413, 'file_too_large', 'File is larger than 2 MB');
     const rev = await this.d.db.transaction(async (tx) => {

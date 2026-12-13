@@ -51,7 +51,7 @@ export function splitFrontMatter(raw: string): { data: Record<string, string>; b
     if (i < 1) throw new Error(`bad front matter line: ${line}`);
     data[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
-  return { data, body: raw.slice(m[0].length) };
+  return { data, body: raw.slice(m[0].length).replace(/\r\n/g, '\n') };
 }
 
 export function slugify(text: string): string {
@@ -109,7 +109,8 @@ function makeMarked(headings: Heading[]): Marked {
 export function renderMarkdown(body: string): { html: string; headings: Heading[] } {
   const headings: Heading[] = [];
   const html = makeMarked(headings).parse(body, { async: false }) as string;
-  return { html, headings };
+  // Tables scroll horizontally on narrow screens. Give keyboard users a way to reach them.
+  return { html: html.replaceAll('<table>', '<table tabindex="0">'), headings };
 }
 
 export function loadMetas(dir = contentDir()): DocMeta[] {

@@ -12,6 +12,7 @@
   ],
   "scripts": {
     "dev": "tsx scripts/dev.mts",
+    "dev:lan": "tsx scripts/dev.mts --lan",
     "test": "vitest run",
     "typecheck": "tsc -b tsconfig.json",
     "e2e": "tsx scripts/e2e.mts",

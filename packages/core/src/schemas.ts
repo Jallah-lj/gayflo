@@ -11,6 +11,21 @@ export const createProjectBody = z.object({
   template: z.enum(TEMPLATES).default('blank'),
 });
 
+export const renameProjectBody = z.object({
+  name: z.string().regex(PROJECT_NAME_RE, 'Use 2–39 lowercase letters, digits or dashes, starting with a letter or digit'),
+});
+
+/** Portable, JSON-only project archive used by the local backup/import flow. */
+export const importProjectBody = z.object({
+  name: z.string().regex(PROJECT_NAME_RE, 'Use 2–39 lowercase letters, digits or dashes, starting with a letter or digit'),
+  template: z.enum(TEMPLATES).default('blank'),
+  files: z.array(z.object({ path: z.string(), content: z.string().max(FILE_LIMITS.maxFileBytes) })).min(1).max(FILE_LIMITS.maxFiles),
+});
+
+export const restoreProjectBody = z.object({
+  files: z.array(z.object({ path: z.string(), content: z.string().max(FILE_LIMITS.maxFileBytes) })).min(1).max(FILE_LIMITS.maxFiles),
+});
+
 export const putFileBody = z.object({
   content: z.string().max(FILE_LIMITS.maxFileBytes),
 });

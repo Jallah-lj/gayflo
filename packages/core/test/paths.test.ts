@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { randomInt } from 'node:crypto';
-import { normalizePath } from '../src/index.ts';
+import { assetContentError, normalizePath } from '../src/index.ts';
 
 describe('normalizePath (T-02)', () => {
-  it.each(['App.tsx', 'src/screens/Run.tsx', 'a/b/c/d.ts', 'theme.json', 'README.md', 'v1.2/x.js', '@scope/a.ts'])(
+  it.each(['App.tsx', 'src/screens/Run.tsx', 'a/b/c/d.ts', 'theme.json', 'README.md', 'styles/style.css', 'v1.2/x.js', '@scope/a.ts', 'assets/icon.svg', 'assets/photo.jpg'])(
     'accepts %s',
     (p) => expect(normalizePath(p)).toEqual({ ok: true, path: p }),
   );
@@ -22,6 +22,14 @@ describe('normalizePath (T-02)', () => {
   it('is case-preserving and never rewrites input', () => {
     const r = normalizePath('Src/App.TSX');
     expect(r).toEqual({ ok: true, path: 'Src/App.TSX' });
+  });
+
+  it('validates local image asset representations', () => {
+    expect(assetContentError('icon.svg', '<svg viewBox="0 0 1 1"></svg>')).toBeNull();
+    expect(assetContentError('photo.png', 'data:image/png;base64,AAAA')).toBeNull();
+    expect(assetContentError('photo.jpg', 'data:image/jpeg;base64,AAAA')).toBeNull();
+    expect(assetContentError('photo.png', 'not an image')).toContain('base64 data URI');
+    expect(assetContentError('icon.svg', 'not svg')).toContain('<svg>');
   });
 
   it('fuzz: 10,000 generated paths never yield an escaping path', () => {

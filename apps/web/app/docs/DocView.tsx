@@ -29,9 +29,9 @@ export function DocView({ page, prev, next }: { page: DocPage; prev?: DocMeta; n
         <p className="mt-1 text-ink-2">{v.note}</p>
       </aside>
       {(prev || next) && (
-        <nav aria-label="Previous and next page" className="mt-8 flex justify-between gap-4 border-t pt-4 text-ui">
-          {prev ? <Link href={`/docs/${prev.slug}`} className="underline underline-offset-4">&larr; {prev.title}</Link> : <span />}
-          {next ? <Link href={`/docs/${next.slug}`} className="underline underline-offset-4">{next.title} &rarr;</Link> : <span />}
+        <nav aria-label="Previous and next page" className="mt-8 flex flex-col justify-between gap-4 border-t pt-4 text-ui sm:flex-row">
+          {prev ? <Link href={`/docs/${prev.slug}`} className="underline underline-offset-4">&larr; {prev.title}</Link> : null}
+          {next ? <Link href={`/docs/${next.slug}`} className="self-end text-right underline underline-offset-4">{next.title} &rarr;</Link> : <span />}
         </nav>
       )}
     </article>

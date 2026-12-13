@@ -21,13 +21,13 @@ This page gets your running app onto an iPhone over your Wi-Fi, so you can test 
 
 ## 1. Start LAN mode on the computer
 
-Stop `npm run dev` (press Ctrl+C), then start it again with one extra option:
+Stop `npm run dev` with Ctrl+C. From the Gayflo folder, start phone sharing on a trusted network.
 
 ```bash
-npm run dev -- --lan
+npm run dev:lan
 ```
 
-The `--` matters: it passes `--lan` on to Gayflo. The output now has a line like this, with your computer's address:
+This shortcut runs the same command as `npm run dev -- --lan`. Look for your computer's Wi-Fi address in the output.
 
 ```text
 preview  http://192.168.1.23:4100
@@ -49,7 +49,7 @@ On Windows, the first time, a window asks whether to let **Node.js** through the
 
 1. On the computer, open `http://localhost:3000` (not the network address) and open your project.
 2. Click **Share**, pick a time, and click **Create link**.
-3. Below the link there is a QR code.
+3. Scan the **new** QR code below the link. If you see **This computer only**, refresh the page and check that you started LAN mode. An older code pointing to `127.0.0.1` or `localhost` sends the phone back to itself.
 
 ## 3. Open it on the iPhone
 

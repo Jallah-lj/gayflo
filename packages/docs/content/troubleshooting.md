@@ -41,11 +41,11 @@ The code lasts 10 minutes and allows five attempts. Click **Use a different emai
 
 Go down this list:
 
-1. Did you start with `npm run dev -- --lan`? Without `--lan` links only work on your computer.
+1. If **Share** says **This computer only** or an old QR code starts with `127.0.0.1` or `localhost`, the phone is trying to connect to itself. Stop the server with Ctrl+C, run `npm run dev:lan` in the Gayflo folder, refresh the project and choose **Share** → **Create link**. Scan the new code.
 2. Is the phone on the **same Wi-Fi** as the computer? Not mobile data, not a guest network.
 3. Does the link start with the address printed after `preview` when you started? If not, you made the link before restarting: make a new one.
 4. On Windows, did you allow Node.js through the firewall for **Private networks**? If you chose Cancel, open **Windows Security**, **Firewall & network protection**, **Allow an app through firewall**, and tick Node.js for Private.
-5. Try the address in the computer's own browser: `http://<the address>:4100/healthz` should show `{"ok":true,…}`. If the computer cannot, the problem is on the computer. If it can and the phone cannot, the router is likely blocking devices from each other (look for "client isolation" or "AP isolation").
+5. Add `/healthz` to the preview address printed in the terminal, for example `http://192.168.1.23:4100/healthz`. Open that address on both devices. If only the computer shows `{"ok":true,…}`, check the network profile, firewall and router for settings that block devices from reaching each other.
 6. Did the link expire or did you click **Turn off**? A dead link shows **This link isn't available**. Make a new one.
 
 ### LAN mode picked the wrong address

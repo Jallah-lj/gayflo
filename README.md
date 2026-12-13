@@ -23,6 +23,8 @@ npm test        # 357 tests
 
 **Platforms.** Developed and tested on Linux with Node 22. The dev stack (`npm run dev`) and `npm test` are meant to work on Windows and macOS too, but that is **not verified by the author**: a Windows launch error (`spawn npx ENOENT`) was reported and fixed on 2026-12-07 by starting child processes with Node directly instead of `npx`. `npm run e2e` and `npm run bench:latency` use a Linux-only headless Chromium and are Linux-only (use WSL2 on Windows). If something fails on your machine, please report the first error lines.
 
+**Test on a phone.** On a trusted Wi-Fi network, stop the local server and run `npm run dev:lan`. Refresh the project at **http://localhost:3000**, choose **Share → Create link**, then scan the new QR code on the same Wi-Fi. Only the preview listens on the network. The editor and API stay local.
+
 **Troubleshooting.** *"Preview is disabled: its host name matches this app's host name"*: open the app at **http://localhost:3000**, not `127.0.0.1:3000`. The preview deliberately runs on `127.0.0.1` so the preview and the app never share cookies (threat T-03). `npm run dev` now redirects `127.0.0.1:3000` to `localhost:3000` automatically.
 
 Start at [docs/00-plan/README.md](docs/00-plan/README.md). Read [08 — assumptions and open questions](docs/00-plan/08-assumptions-and-questions.md) first.

@@ -8,7 +8,7 @@
  *   LAN_IP=<address> node scripts/lan-check.mts      (default: the first usable address on this machine)
  * In the sandbox the only non-loopback address is link-local (169.254.x.x); that still proves "not loopback".
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -30,7 +30,14 @@ const stack: ChildProcess = spawn(process.execPath, ['--import', import.meta.res
 let banner = '';
 stack.stdout!.on('data', (d) => { banner += d; });
 stack.stderr!.on('data', (d) => { banner += d; });
-const stop = () => { stack.kill('SIGTERM'); };
+let stopping = false;
+const stop = () => {
+  if (stopping || !stack.pid || stack.exitCode !== null) return;
+  stopping = true;
+  // Windows terminates Node without running its SIGTERM handler. Include this test stack's children.
+  if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(stack.pid), '/T', '/F']);
+  else stack.kill('SIGTERM');
+};
 process.on('exit', stop);
 
 const results: string[] = [];
@@ -69,13 +76,31 @@ try {
   const links = await call('GET', `/v1/projects/${project.id}/links`);
   if (links.previewOrigin !== `http://${ip}:${ports.preview}`) fail(`links.previewOrigin is ${links.previewOrigin}`);
   ok(`the API hands out ${links.previewOrigin} as the preview address`);
-  const share = await call('POST', `/v1/projects/${project.id}/shares`, { expiresInSeconds: 3600, password: null });
-  const url = `${links.previewOrigin}/s/${share.token}`;
+  // Chrome scales sandboxed frames twice when the browser and emulated display densities differ.
+  // Match both densities so a 393 CSS pixel viewport also measures 393 inside the actual app.
+  const deviceScaleFactor = 3;
+  const scale = `--force-device-scale-factor=${deviceScaleFactor}`;
+  const browser = await chromium.launch(process.platform === 'win32' && !process.env.GAYFLO_CHROMIUM
+    ? { channel: 'chrome', args: [scale] }
+    : { executablePath: process.env.GAYFLO_CHROMIUM ?? '/tmp/chromium', args: [scale, '--no-sandbox', '--disable-gpu'], env: { ...process.env, LD_LIBRARY_PATH: process.env.GAYFLO_CHROMIUM_LIBS ?? '/tmp/al2023x/lib' } });
+
+  // Exercise the actual Share panel. Substituting the API origin here would hide a loopback QR regression.
+  const [cname, cvalue] = [cookie.split('=')[0]!, cookie.slice(cookie.indexOf('=') + 1)];
+  const dctx = await browser.newContext({ viewport: { width: 1360, height: 820 }, deviceScaleFactor });
+  await dctx.addCookies([{ name: cname, value: cvalue, url: WEB }]);
+  const desk = await dctx.newPage();
+  await desk.goto(`${WEB}/projects/${project.id}`);
+  await desk.getByRole('button', { name: 'Share', exact: true }).click();
+  const dialog = desk.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Create link' }).click();
+  const url = await dialog.getByLabel('Share link').inputValue();
+  if (!url.startsWith(`${links.previewOrigin}/s/`)) fail('Share panel did not use the LAN preview address');
+  await dialog.getByRole('img', { name: /QR code/ }).waitFor();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  ok('the Share panel creates a network link and shows its QR code');
 
   // a phone: small touch screen, reaching the preview by the network address
-  const exe = process.env.GAYFLO_CHROMIUM ?? '/tmp/chromium';
-  const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-gpu'], env: { ...process.env, LD_LIBRARY_PATH: process.env.GAYFLO_CHROMIUM_LIBS ?? '/tmp/al2023x/lib' } });
-  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, colorScheme: 'dark', isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor, colorScheme: 'dark', isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
   const page = await ctx.newPage();
   const errors: string[] = [];
   const notFound: string[] = [];
@@ -98,7 +123,7 @@ try {
   const man = await cdp.send('Page.getAppManifest') as { url?: string; errors: { message: string }[]; data?: string };
   if (man.errors.length) fail(`the browser rejected the manifest: ${man.errors.map((e) => e.message).join('; ')}`);
   const mj = JSON.parse(man.data ?? '{}') as { display?: string; start_url?: string; icons?: { src: string; sizes: string }[] };
-  if (mj.display !== 'standalone' || !mj.start_url?.includes(`/s/${share.token}`) || (mj.icons?.length ?? 0) < 2) fail(`unexpected manifest: ${man.data}`);
+  if (mj.display !== 'standalone' || mj.start_url !== new URL(url).pathname || (mj.icons?.length ?? 0) < 2) fail('unexpected display mode, start URL or icons in the share manifest');
   const touch = await page.evaluate(async () => {
     const l = document.querySelector('link[rel="apple-touch-icon"]') as HTMLLinkElement | null;
     if (!l) return 'no apple-touch-icon link';
@@ -122,17 +147,12 @@ try {
   if (errors.length) fail(`browser errors on the phone page: ${errors.slice(0, 3).join(' | ')}`);
 
   // the person's own workbench (on this computer, by localhost) shows the same app from the network-address preview
-  const [cname, cvalue] = [cookie.split('=')[0]!, cookie.slice(cookie.indexOf('=') + 1)];
-  const dctx = await browser.newContext({ viewport: { width: 1360, height: 820 } });
-  await dctx.addCookies([{ name: cname, value: cvalue, url: WEB }]);
-  const desk = await dctx.newPage();
-  await desk.goto(`${WEB}/projects/${project.id}`);
   const stage = desk.frameLocator('iframe').first().frameLocator('iframe');
   await stage.getByText('Changed on the laptop').waitFor({ timeout: 30_000 }).catch(async (e) => { await desk.screenshot({ path: join(process.cwd(), 'e2e/out/FAIL-lan.png') }); console.log('page url', desk.url(), 'frames', desk.frames().map((f) => f.url()).join(' | ')); throw e; });
   const disabled = await desk.getByText('Preview is disabled').count();
   if (disabled) fail('the workbench disabled the preview in LAN mode');
   ok('the workbench on localhost shows the app from the network-address preview');
-  await desk.screenshot({ path: join(process.cwd(), 'e2e/out/16-lan-workbench.png') }).catch(() => {});
+  await desk.screenshot({ path: join(process.cwd(), 'e2e/out/16-lan-workbench.png'), scale: 'css' }).catch(() => {});
   await browser.close();
 
   // What must NOT be reachable. The listen addresses themselves are asserted by packages/core/test/net.test.ts

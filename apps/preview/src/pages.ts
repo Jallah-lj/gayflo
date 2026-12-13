@@ -26,13 +26,13 @@ body{display:flex;flex-direction:column}
 #notice{position:absolute;left:8px;right:8px;bottom:8px;z-index:5;padding:8px 12px;border:1px solid var(--rule);background:var(--paper);font-size:13px;line-height:20px}
 #notice[data-tone=error]{border-color:var(--signal);color:var(--signal)}
 #bar{display:flex;align-items:center;justify-content:space-between;height:24px;padding:0 12px env(safe-area-inset-bottom);box-sizing:content-box;border-top:1px solid var(--rule);font-size:12px;line-height:16px;color:var(--ink3)}
-#bar.closed span{display:none}#bar button{all:unset;cursor:pointer;padding:0 4px;min-width:24px;text-align:center}
+#bar.closed span{display:none}#bar.closed{justify-content:flex-end}#bar button{all:unset;cursor:pointer;padding:0 4px;min-width:24px;min-height:24px;text-align:center}
 #bar button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 body[data-kind=stage] #bar{display:none}
 </style></head>
 <body data-kind="${kind}"${kind === 'stage' ? ` data-parents="${attr(parents.join(' '))}"` : ''}>
 <main id="stage"></main><div id="notice" role="status" hidden></div>
-<footer id="bar"><span>Hosted by Gayflo · content is made by its author</span><button type="button" aria-label="Collapse footer">×</button></footer>
+<footer id="bar"><span>Hosted by Gayflo · made by its author</span><button type="button" aria-label="Collapse footer" aria-expanded="true">×</button></footer>
 <script src="/_shell/${scriptHash}.js"></script>
 </body></html>`;
 }
@@ -44,7 +44,7 @@ export function passwordPage(token: string, wrong: boolean): string {
 main{max-width:360px;margin:0 auto;padding:64px 24px}
 h1{font:400 28px/32px Georgia,"Times New Roman",serif;margin:0 0 16px}
 label{display:block;margin-bottom:8px}
-input{box-sizing:border-box;width:100%;padding:12px;border:1px solid var(--ink);background:transparent;color:inherit;border-radius:6px;font:inherit}
+input{box-sizing:border-box;width:100%;padding:12px;border:1px solid var(--ink);background:transparent;color:inherit;border-radius:6px;font:inherit;font-size:16px}
 input:focus-visible,button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 button{margin-top:16px;padding:12px 16px;min-height:44px;border:0;border-radius:6px;background:var(--signal);color:var(--paper);font:inherit;font-weight:600;cursor:pointer}
 .err{color:var(--signal);margin:0 0 16px}

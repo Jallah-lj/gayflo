@@ -35,6 +35,8 @@ Only these:
 
 Anything else fails the build with `… isn't supported in web preview yet. Supported imports: …`. You cannot add npm packages.
 
+The workbench's **Dependencies** panel scans the current source files and shows which imports the preview detected, where they are used, and which assets are present. It is an audit only: it does not install packages. PNG, JPEG and SVG assets can be uploaded and imported; fonts and native asset packages are not supported by this local preview yet.
+
 ## Project limits
 
 | What | Limit |
@@ -42,7 +44,7 @@ Anything else fails the build with `… isn't supported in web preview yet. Supp
 | Files per project | 500 |
 | One file | 2 MB |
 | Whole project | 20 MB |
-| File types | `.ts`, `.tsx`, `.js`, `.jsx`, `.json`, `.md`, `.txt` |
+| File types | `.ts`, `.tsx`, `.js`, `.jsx`, `.json`, `.md`, `.txt`, `.css`, `.svg`, `.png`, `.jpg`, `.jpeg` |
 | Folder depth | 8 |
 | One build | 10 seconds, then it stops with **Build timed out** |
 | Project name | 2 to 39 lowercase letters, digits or dashes |

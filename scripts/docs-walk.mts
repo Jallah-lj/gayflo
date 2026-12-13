@@ -193,7 +193,10 @@ try {
     return `shown: "${line.trim()}"`;
   });
   await step('quickstart 7: Device offers five iPhones and five Android phones; Landscape/Portrait; Light/Dark; Show logs; About these numbers', async () => {
-    const opts = await page.getByLabel('Device', { exact: true }).evaluate((s: HTMLSelectElement) => [...s.querySelectorAll('optgroup')].map((g) => [g.label, g.querySelectorAll('option').length]));
+    await page.getByRole('button', { name: /^Preview device,/ }).click();
+    const opts = await page.getByRole('listbox').getByRole('group').evaluateAll((groups) =>
+      groups.map((group) => [group.getAttribute('aria-label'), group.querySelectorAll('[role="option"]').length]));
+    await page.keyboard.press('Escape');
     if (JSON.stringify(opts) !== JSON.stringify([['iPhone', 5], ['Android', 5]])) throw new Error(`device groups: ${JSON.stringify(opts)}`);
     // the button's visible text is the one the page names; its accessible name says what it does
     await page.getByRole('button', { name: 'Rotate to landscape' }).filter({ hasText: 'Landscape' }).click();
@@ -206,23 +209,27 @@ try {
     if (pageBg !== 'rgb(243, 239, 230)') throw new Error(`the page around the phone changed with Dark: ${pageBg} (the page says it does not)`);
     // the size menu: Fit fills the pane; 150% is bigger and scrolls; the choice is remembered
     const frameH = async () => (await page.getByTestId('device-frame').boundingBox())!.height;
-    const sizes = (await page.getByLabel('Size', { exact: true }).evaluate((s: HTMLSelectElement) => [...s.options].map((o) => o.text))).join(',');
+    const zoom = page.getByRole('button', { name: /^Preview size,/ });
+    await zoom.click();
+    const sizes = (await page.getByRole('option').evaluateAll((rows) => rows.map((row) => row.querySelector('span > span')?.textContent))).join(',');
     if (sizes !== 'Fit,Fit width,100%,125%,150%') throw new Error(`size menu: ${sizes}`);
     const fitH = await frameH();
-    await page.getByLabel('Size', { exact: true }).selectOption('width');
+    await page.getByRole('option', { name: /^Fit width/ }).click();
     await page.waitForTimeout(300);
     const widthH = await frameH();
     if (!(widthH > fitH * 1.2)) throw new Error(`Fit width (${widthH}) is not clearly bigger than Fit (${fitH})`);
     await page.screenshot({ path: `${shots}/docs-workbench-fitwidth.png` });
-    await page.getByLabel('Size', { exact: true }).selectOption('150');
+    await zoom.click();
+    await page.getByRole('option', { name: /^150%/ }).click();
     await page.waitForTimeout(300);
     const bigH = await frameH();
     if (!(bigH > fitH * 1.2)) throw new Error(`150% (${bigH}) is not clearly bigger than Fit (${fitH})`);
     await page.screenshot({ path: `${shots}/docs-workbench-150.png` });
     await page.reload();
     await page.waitForTimeout(800);
-    if ((await page.getByLabel('Size', { exact: true }).inputValue()) !== '150') throw new Error('the size was not remembered');
-    await page.getByLabel('Size', { exact: true }).selectOption('fit');
+    await page.getByRole('button', { name: 'Preview size, 150%' }).waitFor();
+    await zoom.click();
+    await page.getByRole('option', { name: /^Fit Show/ }).click();
     await page.waitForTimeout(300);
     out.fit = `${Math.round(fitH)}px tall at 1360x820`;
     await page.getByRole('button', { name: 'Show logs' }).click();
@@ -231,11 +238,12 @@ try {
     await page.getByText('About these numbers').waitFor();
   });
   let link = '';
-  await step('quickstart 8: Share, Create link, a QR code, "Your links"; a private window runs the app; Turn off cuts it off', async () => {
+  await step('quickstart 8: create a computer-only link, open it in a private window, then turn it off', async () => {
     await page.getByRole('button', { name: 'Share' }).click();
+    await page.getByText('This computer only', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Create link' }).click();
     link = await page.getByLabel('Share link').inputValue();
-    await page.locator('svg[role="img"]').first().waitFor();
+    if (await page.getByRole('img', { name: /QR code/ }).count()) throw new Error('QR code shown in local mode');
     await page.getByText('Your links').waitFor();
     if (!link.startsWith(`http://127.0.0.1:${ports.preview}/s/`)) throw new Error(`link: ${link}`);
     const priv = await browser.newContext({ viewport: { width: 393, height: 852 } });

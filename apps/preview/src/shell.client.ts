@@ -235,6 +235,12 @@ if (isStage) {
 
 if (kind !== 'stage') {
   const bar = document.getElementById('bar');
-  bar?.querySelector('button')?.addEventListener('click', () => bar.classList.toggle('closed'));
+  const toggle = bar?.querySelector('button');
+  if (bar && toggle) toggle.addEventListener('click', () => {
+    const collapsed = bar.classList.toggle('closed');
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-label', collapsed ? 'Expand footer' : 'Collapse footer');
+    toggle.textContent = collapsed ? '+' : '×';
+  });
 }
 connect();

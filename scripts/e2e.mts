@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { DEVICES, resolveEnvironment } from '@gayflo/devices';
 import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -80,14 +80,18 @@ function stopStack() {
 const errors: string[] = [];
 // During the hostile-app probe the browser logs the CORS blocks that PROVE the sandbox works; ignore only those, only then.
 let probing = false;
+let closedProbeUrl: string | undefined;
 function watch(page: Page, label: string) {
   page.on('pageerror', (e) => trace.push(`${label} pageerror: ${e.message}`));
   page.on('console', (m) => trace.push(`${label} ${m.type()}: ${m.text().slice(0, 200)}`));
   page.on('pageerror', (e) => { if (!/probe:/.test(e.message)) errors.push(`${label} pageerror: ${e.message}`); });
   page.on('console', (m) => {
     if (/^probe:|probe: /.test(m.text())) return; // output of the capture test apps
+    // Chromium can replay a resource error when attaching to a later frame.
+    // Only this request to our deliberately closed port is expected to fail.
+    if (closedProbeUrl && m.location().url === closedProbeUrl && m.text().includes('net::ERR_CONNECTION_REFUSED')) return;
 
-    if (probing && /from origin 'null' has been blocked by CORS|net::ERR_FAILED|net::ERR_CONNECTION_REFUSED|Refused to frame|frame-ancestors/.test(m.text())) return;
+    if (probing && /from origin 'null' has been blocked by CORS|net::ERR_FAILED|Refused to frame|frame-ancestors/.test(m.text())) return;
     if (m.type() === 'error' && !/favicon|Failed to load resource.*(404|401|403|410)/.test(m.text())) errors.push(`${label} console: ${m.text()}`);
   });
 }
@@ -107,6 +111,19 @@ async function main() {
   current = page;
 
   const app = () => page.frameLocator('iframe[title="App preview"]').frameLocator('iframe').last();
+  // A CSS scale on the outer iframe can make a nested locator click miss the
+  // visible target. Map its center to the displayed frame and send a real click.
+  async function clickInPreview(target: Locator) {
+    await target.waitFor({ state: 'visible' });
+    await target.scrollIntoViewIfNeeded();
+    const point = await target.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight };
+    });
+    const screen = await page.locator('iframe[title="App preview"]').boundingBox();
+    if (!screen || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) throw new Error('Preview target is outside the screen');
+    await page.mouse.click(screen.x + point.x * screen.width, screen.y + point.y * screen.height);
+  }
   // During a publish the shell briefly holds the old and the new app frame (no blank flash); the newest is the last.
   const original = readFileSync('packages/templates/files/blank/App.tsx', 'utf8');
   let shareUrl = '';
@@ -152,9 +169,65 @@ async function main() {
     a11y.push(await axe(page, 'workbench'));
   });
 
+  await step('local version history opens and is keyboard-addressable', async () => {
+    await page.getByRole('button', { name: 'History' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Version history' });
+    await dialog.waitFor();
+    await dialog.getByText('Revision 1').waitFor();
+    a11y.push(await axe(page, 'version history'));
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('dependency audit opens and reports supported preview imports', async () => {
+    await page.getByRole('button', { name: 'Dependencies' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Dependencies and assets' });
+    await dialog.waitFor();
+    await dialog.getByText('All detected imports are supported by the local preview.').waitFor();
+    a11y.push(await axe(page, 'dependencies and assets'));
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('access panel explains scoped tools and share permissions', async () => {
+    await page.getByRole('button', { name: 'Access' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Access and permissions' });
+    await dialog.waitFor();
+    await dialog.getByText('Owner').waitFor();
+    await dialog.getByText('Connected tools').waitFor();
+    await dialog.getByText('Human teams and collaborator roles are not enabled in this local preview.').waitFor();
+    a11y.push(await axe(page, 'access and permissions'));
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  await step('compact workbench: switch panels, dismiss both menus and restore the desktop editor', async () => {
+    const panels = page.getByRole('navigation', { name: 'Workbench panels' });
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+      await panels.getByText('files', { exact: true }).click();
+      await page.getByRole('button', { name: 'App.tsx' }).click();
+      await page.locator('.cm-content').waitFor();
+      await panels.getByText('preview', { exact: true }).click();
+      for (const id of ['device', 'zoom']) {
+        const trigger = page.locator('#' + id + '-select');
+        await trigger.press('ArrowDown');
+        await page.locator('[role="option"]:focus').waitFor();
+        await page.keyboard.press('Escape');
+        if (!await trigger.evaluate((el) => el === document.activeElement)) throw new Error(id + ' lost focus');
+      }
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('overflow at ' + width);
+      await panels.getByText('logs', { exact: true }).click();
+      await page.getByRole('tabpanel').waitFor();
+    }
+    await page.setViewportSize({ width: 1360, height: 820 });
+    await page.locator('.cm-content').waitFor();
+    await page.getByRole('button', { name: 'Show logs' }).waitFor();
+  });
+
   await step('the app in the stage is interactive (state works)', async () => {
     await app().getByText('12-day streak').waitFor();
-    await app().getByRole('button', { name: "Log today's run" }).click();
+    await clickInPreview(app().getByRole('button', { name: "Log today's run" }));
     await app().getByText('13-day streak').waitFor();
   });
 
@@ -264,6 +337,12 @@ async function main() {
     await app().getByText(re).waitFor({ timeout: 8000 });
   };
   const frameBox = () => page.locator('iframe[title="App preview"]').evaluate((el) => [(el as HTMLIFrameElement).style.width, (el as HTMLIFrameElement).style.height]);
+  async function chooseDevice(id: string) {
+    const device = DEVICES.find((entry) => entry.id === id)!;
+    await page.getByRole('button', { name: /^Preview device,/ }).click();
+    await page.getByRole('option').filter({ has: page.getByText(device.name, { exact: true }) }).click();
+    await page.locator(`[data-testid="device-frame"][data-device="${id}"]`).waitFor();
+  }
   let loadedAt = '';
 
   await step('device probe app: default device (iPhone 17) reports its size, insets, ratio and scheme', async () => {
@@ -278,7 +357,7 @@ async function main() {
   await step(`every catalogue device, both orientations: the app measures the catalogue's size, insets and ratio (${DEVICES.length * 2} checks, no reload)`, async () => {
     let n = 0;
     for (const dev of DEVICES) {
-      await page.getByLabel('Device', { exact: true }).selectOption(dev.id);
+      await chooseDevice(dev.id);
       for (const o of ['portrait', 'landscape'] as const) {
         const cur = await page.getByTestId('device-frame').getAttribute('data-orientation');
         if (cur !== o) await page.getByRole('button', { name: o === 'landscape' ? 'Rotate to landscape' : 'Rotate to portrait' }).click();
@@ -300,7 +379,7 @@ async function main() {
   });
 
   await step('dark mode switches live (no reload) and the app follows it', async () => {
-    await page.getByLabel('Device', { exact: true }).selectOption('pixel-11-pro');
+    await chooseDevice('pixel-11-pro');
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
     await waitProbe(resolveEnvironment(DEVICES.find((d) => d.id === 'pixel-11-pro')!, 'portrait', 'dark'));
     await page.screenshot({ path: `${shots}/10-device-pixel11pro-dark.png` });
@@ -314,12 +393,12 @@ async function main() {
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
     await page.reload();
     await page.locator('.cm-content').waitFor();
-    const sel = await page.getByLabel('Device', { exact: true }).inputValue();
+    const sel = await page.getByTestId('device-frame').getAttribute('data-device');
     if (sel !== 'pixel-11-pro') throw new Error(`device after reload: ${sel}`);
     await waitProbe(resolveEnvironment(DEVICES.find((d) => d.id === 'pixel-11-pro')!, 'portrait', 'dark'));
     a11y.push(await axe(page, 'workbench with device frame (dark device)'));
     await page.getByRole('button', { name: 'Light', exact: true }).click();
-    await page.getByLabel('Device', { exact: true }).selectOption('iphone-17');
+    await chooseDevice('iphone-17');
   });
 
   // ---- console and network capture
@@ -335,6 +414,7 @@ async function main() {
   const logPort = (srv.address() as { port: number }).port;
   // a port that is valid but closed (Chromium blocks low "unsafe" ports before even trying to connect)
   const closedPort = await new Promise<number>((res) => { const t = createServer(); t.listen(0, '127.0.0.1', () => { const p = (t.address() as { port: number }).port; t.close(() => res(p)); }); });
+  closedProbeUrl = 'http://127.0.0.1:' + closedPort + '/closed';
 
   await step('console and network capture: levels, formatting, redaction, failures; filter, clear, export', async () => {
     probing = true; // Chromium logs its own "failed to load resource" line for the refused request
@@ -524,14 +604,16 @@ async function main() {
     srv.close();
   });
 
-  await step('share: create a link with a QR code', async () => {
+  await step('share: local links explain phone setup without a loopback QR code', async () => {
     await page.getByRole('button', { name: 'Share' }).click();
+    await page.getByText('This computer only', { exact: true }).waitFor();
+    await page.getByText('npm run dev:lan', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Create link' }).click();
     const input = page.getByLabel('Share link');
     await input.waitFor();
     shareUrl = await input.inputValue();
     if (!/\/s\/[A-Za-z0-9_-]{20,}$/.test(shareUrl)) throw new Error(`unexpected link ${shareUrl}`);
-    await page.getByRole('img', { name: /QR code/ }).waitFor();
+    if (await page.getByRole('img', { name: /QR code/ }).count()) throw new Error('local link offered a phone QR code');
     await page.screenshot({ path: `${shots}/06-share.png` });
     a11y.push(await axe(page, 'share panel'));
   });
@@ -609,6 +691,14 @@ async function main() {
     if (listed.includes(secret)) throw new Error('the API listed the secret');
     await page.screenshot({ path: `${shots}/12-connect-list.png`, fullPage: true });
     a11y.push(await axe(page, 'connect: key list'));
+  });
+
+  await step('settings: local account and workspace status are clear', async () => {
+    await page.goto(`${WEB}/settings`);
+    await page.getByRole('heading', { name: 'Account settings' }).waitFor();
+    await page.getByText('Development code shown locally').waitFor();
+    await page.getByText('Project import and export').waitFor();
+    a11y.push(await axe(page, 'account settings'));
   });
 
   await step('CLI: login, whoami, init downloads the project; a bad key is refused', async () => {
@@ -724,8 +814,8 @@ async function main() {
   });
 
   for (const t of [
-    { id: 'tabs', title: 'Run tracker with tabs', name: 'tabs-demo', see: 'Today', act: async () => { await app().getByRole('tab', { name: /History/ }).click(); await app().getByText('History', { exact: true }).first().waitFor(); await app().getByRole('tab', { name: /Settings/ }).click(); await app().getByText('Use kilometres').waitFor(); } },
-    { id: 'list-detail', title: 'Transit board', name: 'transit-demo', see: 'Nearby lines', act: async () => { await app().getByRole('button', { name: /Line 12/ }).click(); await app().getByText('Next bus').waitFor(); await app().getByRole('button', { name: /Lines/ }).click(); await app().getByText('Nearby lines').waitFor(); } },
+    { id: 'tabs', title: 'Run tracker with tabs', name: 'tabs-demo', see: 'Today', act: async () => { await clickInPreview(app().getByRole('tab', { name: /History/ })); await app().getByText('History', { exact: true }).first().waitFor(); await clickInPreview(app().getByRole('tab', { name: /Settings/ })); await app().getByText('Use kilometres').waitFor(); } },
+    { id: 'list-detail', title: 'Transit board', name: 'transit-demo', see: 'Nearby lines', act: async () => { await clickInPreview(app().getByRole('button', { name: /Line 12/ })); await app().getByText('Next bus').waitFor(); await clickInPreview(app().getByRole('button', { name: /Lines/ })); await app().getByText('Nearby lines').waitFor(); } },
   ]) {
     await step(`template "${t.id}" builds, renders and navigates`, async () => {
       await page.goto(`${WEB}/projects`);

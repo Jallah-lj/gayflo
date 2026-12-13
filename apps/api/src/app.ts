@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ZodError, type ZodType } from 'zod';
 import {
-  AppError, SESSION, TEMPLATES, TOKEN, createProjectBody, createShareBody, createTokenBody, loginStartBody, loginVerifyBody, putFileBody, renameFileBody,
+  AppError, FILE_LIMITS, SESSION, TEMPLATES, TOKEN, createProjectBody, createShareBody, createTokenBody, importProjectBody, loginStartBody, loginVerifyBody, putFileBody, renameFileBody, renameProjectBody, restoreProjectBody,
   safeEqual, sha256, unauthorized, badRequest, type Actor,
 } from '@gayflo/core';
 import { openDb, type OpenedDb } from '@gayflo/db';
@@ -187,6 +187,16 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
     reply.status(201);
     return { project: await projects.create(a.userId, b.name, b.template, req.ip) };
   });
+  server.post('/v1/projects/import', { bodyLimit: FILE_LIMITS.maxProjectBytes + 1024 * 1024 }, async (req, reply) => {
+    const a = await actor(req);
+    const b = parse(importProjectBody, req.body);
+    reply.status(201);
+    return { project: await projects.importProject(a.userId, b.name, b.template, b.files, req.ip) };
+  });
+  server.put<{ Params: { id: string } }>('/v1/projects/:id/restore', { bodyLimit: FILE_LIMITS.maxProjectBytes + 1024 * 1024 }, async (req) => {
+    const b = parse(restoreProjectBody, req.body);
+    return projects.restoreProject(await actor(req), req.params.id, b.files, req.ip);
+  });
   server.get<{ Params: { id: string } }>('/v1/projects/:id', async (req) => {
     const a = await anyActor(req);
     const p = await projects.load(a, req.params.id, 'project.read');
@@ -196,6 +206,16 @@ export async function createApp(opts: AppOptions = {}): Promise<App> {
     await projects.remove(await actor(req), req.params.id, req.ip);
     return reply.status(204).send();
   });
+  server.patch<{ Params: { id: string } }>('/v1/projects/:id', async (req) => {
+    const b = parse(renameProjectBody, req.body);
+    return { project: await projects.renameProject(await actor(req), req.params.id, b.name, req.ip) };
+  });
+  server.get<{ Params: { id: string } }>('/v1/projects/:id/export', async (req) => projects.exportProject(await anyActor(req), req.params.id));
+  server.get<{ Params: { id: string } }>('/v1/projects/:id/revisions', async (req) => {
+    const q = parse(z.object({ limit: z.coerce.number().int().min(1).max(200).optional() }), req.query);
+    return { revisions: await projects.listRevisions(await anyActor(req), req.params.id, q.limit ?? 50) };
+  });
+  server.get<{ Params: { id: string } }>('/v1/projects/:id/dependencies', async (req) => ({ dependencies: await projects.dependencies(await anyActor(req), req.params.id) }));
 
   // --- files
   server.get<{ Params: { id: string } }>('/v1/projects/:id/files', async (req) => ({ files: await projects.listFiles(await anyActor(req), req.params.id) }));

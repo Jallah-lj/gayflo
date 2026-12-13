@@ -1,6 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, extname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -40,6 +43,34 @@ interface Viewer {
   msgs: number[];
 }
 
+// The managed Windows workspace denies esbuild's upward directory walk. Resolve
+// the two preview scripts and their workspace imports through Node instead.
+const require = createRequire(import.meta.url);
+const PREVIEW_FILE_NAMESPACE = 'gayflo-preview-file';
+const previewFilePlugin: esbuild.Plugin = {
+  name: 'gayflo-preview-files',
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, (args) => {
+      try {
+        const candidate = isAbsolute(args.path)
+          ? args.path
+          : args.path.startsWith('.')
+            ? resolve(dirname(args.importer), args.path)
+            : args.path;
+        const file = require.resolve(candidate, { paths: [process.cwd()] });
+        return { path: file, namespace: PREVIEW_FILE_NAMESPACE };
+      } catch (error) {
+        return { errors: [{ text: `Could not resolve preview module ${args.path}: ${String(error)}` }] };
+      }
+    });
+    build.onLoad({ filter: /.*/, namespace: PREVIEW_FILE_NAMESPACE }, (args) => {
+      const ext = extname(args.path).toLowerCase();
+      const loader: esbuild.Loader = ext === '.ts' ? 'ts' : ext === '.tsx' ? 'tsx' : ext === '.jsx' ? 'jsx' : 'js';
+      return { contents: readFileSync(args.path, 'utf8'), loader, resolveDir: dirname(args.path) };
+    });
+  },
+};
+
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
 
@@ -53,10 +84,12 @@ export async function createPreview(opts: PreviewOptions) {
   // the shell writes it into the app frame's srcdoc, so no extra request is needed.
   const appFrame = await esbuild.build({
     entryPoints: [fileURLToPath(new URL('./appframe.client.ts', import.meta.url))],
+    plugins: [previewFilePlugin],
     bundle: true, minify: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', logLevel: 'silent',
   });
   const shell = await esbuild.build({
     entryPoints: [fileURLToPath(new URL('./shell.client.ts', import.meta.url))],
+    plugins: [previewFilePlugin],
     bundle: true, minify: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', logLevel: 'silent',
     define: { __APPFRAME_JS__: JSON.stringify(appFrame.outputFiles[0]!.text) },
   });
